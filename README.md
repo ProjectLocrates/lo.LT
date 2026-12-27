@@ -214,7 +214,7 @@ Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIB
 
 ## Status
 
-Early: version 0.2.0. The desktop app is built for Windows. A phone app may come later.
+Early: version 0.3.0. The desktop app is built for Windows. A phone app may come later.
 
 ## Disclaimer
 
