@@ -22,8 +22,8 @@
 - **Synced lyrics**, with the song's video beside them.
 - **Crossfade, an equalizer, volume levelling** and a sleep timer.
 - **Karaoke**: turn the singer down, or off, while the song plays, and keep the backing vocals if
-  you like. The vocals are removed on your
-  own computer, and each song is kept so it plays straight away next time.
+  you like. The vocals are removed on your own computer, and each song is kept so it plays
+  straight away next time. The Android app doesn't have karaoke yet.
 - **A mini player** on desktop, and a layout that fits phone-sized screens.
 - **Stats**: a heatmap of every day you listened, your streak, top songs and artists, when you
   listen, and liked songs you haven't played in a while.
