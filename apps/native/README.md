@@ -18,13 +18,13 @@ LOOPTONE_PORT=4518 LOOPTONE_DATA_DIR=<temp folder> cargo run --release   # in se
 From the repository root:
 
 ```sh
-bun desktop:dev     # debug build, then opens the app
-bun desktop:build   # release build and the NSIS installer
+pnpm desktop:dev     # debug build, then opens the app
+pnpm desktop:build   # release build and the NSIS installer
 ```
 
 Both build the UI, then run the Tauri CLI. Extra
-arguments go to the CLI, for example `bun desktop:build --no-bundle` or
-`bun desktop:build --debug`.
+arguments go to the CLI, for example `pnpm desktop:build --no-bundle` or
+`pnpm desktop:build --debug`.
 
 - The app: `src-tauri/target/release/looptone.exe` (`debug/` for dev builds),
   with the `ui/` folder next to it.
@@ -37,7 +37,7 @@ Silicon `.dmg`, and attach them to a draft release. "Run workflow" on the Action
 release, as downloads on the run's page. The Mac app is ad-hoc signed, not notarized, so macOS asks once
 before it opens (System Settings → Privacy & Security → Open Anyway).
 
-For UI work, `bun dev` in a browser is faster: the
+For UI work, `pnpm dev` in a browser is faster: the
 desktop app shows the UI build, not Vite.
 
 ## Releasing
@@ -68,7 +68,7 @@ as they are.
 
 **Keep a copy of the private key.** Apps that are already installed trust no other, so if it is
 lost, everybody has to install the next version by hand. A new pair:
-`bun x tauri signer generate -w <file>`, run in this folder.
+`pnpm tauri signer generate -w <file>`, run in this folder.
 
 The Android app doesn't update itself.
 
@@ -85,7 +85,7 @@ needs them, and checks each file against the fingerprint GitHub gives (`server/s
 
 ## Android
 
-`bun android:build` builds an APK for arm64 phones (`bun android:build --debug` for a debug
+`pnpm android:build` builds an APK for arm64 phones (`pnpm android:build --debug` for a debug
 build). It needs the Android SDK, the NDK (`NDK_HOME`) and a JDK. The APK is
 `Looptone-<version>.apk` (`-debug`, or `-unsigned` without a signing key), in
 `src-tauri/gen/android/app/build/outputs/apk/universal/`, under `release` or `debug`.
@@ -100,7 +100,7 @@ build). It needs the Android SDK, the NDK (`NDK_HOME`) and a JDK. The APK is
 - `src-tauri/gen/android`: Tauri's Android project. The build script makes it on each machine,
   since it holds that machine's paths, so it is not in git.
 - Icon: `src-tauri/icons/android`, made from `src-tauri/icons/android-source` with
-  `bun x tauri icon src-tauri/icons/android-source/icon.json -o <temp folder>`, copying its
+  `pnpm tauri icon src-tauri/icons/android-source/icon.json -o <temp folder>`, copying its
   `android` folder over. The build script puts it into Tauri's Android project.
 - Signing: Gradle's `android.injected.signing.*` properties name the key, as
   `.github/workflows/android.yml` does. Without them the APK is unsigned (release) or signed with

@@ -48,7 +48,7 @@ export const PLATFORMS: Platform[] = [
   {
     id: "source",
     name: "From source",
-    note: "Linux, or any computer with Bun and Rust. It opens in your browser.",
+    note: "Linux, or any computer with Node, pnpm and Rust. It opens in your browser.",
     ready: true,
     href: `${REPO}#run-it`,
     action: "Read the steps",
@@ -57,9 +57,9 @@ export const PLATFORMS: Platform[] = [
 
 export const SOURCE_STEPS = [
   `git clone ${REPO}`,
-  "cd looptone && bun install",
-  "bun run --cwd apps/ui build",
-  "bun run --cwd apps/native/server start",
+  "cd looptone && pnpm install",
+  "pnpm -C apps/ui build",
+  "pnpm -C apps/native/server start",
 ].join("\n");
 
 /** GitHub's API for the newest published release. Drafts don't count. */

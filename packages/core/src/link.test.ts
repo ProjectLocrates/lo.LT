@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { isLinkProblem, LINK_PROBLEMS, parseYoutubeLink, problemText } from "./link";
 import type { VideoId } from "./types";
 

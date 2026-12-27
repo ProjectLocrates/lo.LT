@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
 import { moveItem, type Track, type TrackId } from "@looptone/core";
+import { expect, test } from "vitest";
 import { dropIndex, isQueued, moveAbove } from "./order";
 
 const rows = ["a", "b", "c", "d"];

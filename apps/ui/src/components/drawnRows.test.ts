@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
 import * as fc from "fast-check";
+import { expect, test } from "vitest";
 import { piecesOf, rowsNear } from "./drawnRows";
 
 const PITCH = 56;

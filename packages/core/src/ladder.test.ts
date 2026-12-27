@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { lengthMatches, mergeDuplicates, songKey, swapQuery, versionWords } from "./ladder";
 import type { Track, VideoId } from "./types";
 

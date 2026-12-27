@@ -49,7 +49,7 @@
 
 You need:
 
-- [Bun](https://bun.sh) 1.2 or newer
+- [Node](https://nodejs.org) 22.18 or newer, and [pnpm](https://pnpm.io/installation)
 - [Rust](https://www.rust-lang.org/tools/install) 1.89 or newer
 - For the browser version: [yt-dlp](https://github.com/yt-dlp/yt-dlp) on your PATH, and
   [Deno](https://deno.com), which yt-dlp uses for YouTube. The desktop app gets its own.
@@ -62,9 +62,9 @@ You need:
 ```sh
 git clone <this repo>
 cd looptone
-bun install
-bun run --cwd apps/ui build
-bun run --cwd apps/native/server start
+pnpm install
+pnpm -C apps/ui build
+pnpm -C apps/native/server start
 ```
 
 The first start builds the server, which takes a few minutes. Then open <http://127.0.0.1:4517>. The server only listens on your own computer.
@@ -72,7 +72,7 @@ The first start builds the server, which takes a few minutes. Then open <http://
 ### Desktop app (Windows)
 
 ```sh
-bun desktop:build
+pnpm desktop:build
 ```
 
 The installer lands in `apps/native/src-tauri/target/release/bundle/nsis/`. The app downloads yt-dlp and Deno
@@ -197,14 +197,14 @@ same models.
 
 ## Development
 
-The repo is a Bun workspace: `packages/core` (shared logic), `apps/ui` (React, Vite) and
+The repo is a pnpm workspace: `packages/core` (shared logic), `apps/ui` (React, Vite) and
 `apps/native` (Tauri, and the server in Rust).
 
 ```sh
-bun dev            # server and UI together; open http://localhost:5173
-bun lint
-bun typecheck
-bun run test
+pnpm dev            # server and UI together; open http://localhost:5173
+pnpm lint
+pnpm typecheck
+pnpm test
 cargo test --manifest-path apps/native/server/Cargo.toml
 ```
 

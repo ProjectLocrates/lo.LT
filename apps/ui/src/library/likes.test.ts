@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
 import type { SavedTrack, Track, TrackId } from "@looptone/core";
 import * as fc from "fast-check";
+import { expect, test } from "vitest";
 import { createLikes } from "./likes";
 import { createMoves } from "./moves";
 import { initialLibrary, type LibraryAction, type LibraryState, libraryReducer } from "./state";

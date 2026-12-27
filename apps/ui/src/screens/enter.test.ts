@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import type { Artist, SearchResults, Track, TrackId } from "@looptone/core";
+import { describe, expect, test } from "vitest";
 import { initialPlayer, playerReducer, queueView } from "../player/player";
 import { enterAction } from "./enter";
 

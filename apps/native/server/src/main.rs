@@ -8,7 +8,7 @@ use looptone_server::{data_dir, listen, Config, Error, Program, Result, Server, 
 
 /// The app's one version number lives in its own config.
 const APP: &str = include_str!("../../src-tauri/tauri.conf.json");
-/// The page's build. Run `bun run --cwd apps/ui build` first; in development Vite serves the page.
+/// The page's build. Run `pnpm -C apps/ui build` first; in development Vite serves the page.
 const UI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/dist");
 
 async fn run() -> Result<()> {

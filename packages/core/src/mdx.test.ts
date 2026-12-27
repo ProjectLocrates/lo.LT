@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { chunksOf, createSeparation, type Separation, type Stretch, WIDE_STEP } from "./mdx";
 
 /** Eleven seconds of mock sound, different on each side and louder than the model may hear. */
@@ -104,8 +104,8 @@ describe("removing vocals a chunk at a time", () => {
     const drawn = separation.draw(1);
     expect(drawn).toHaveLength(4 * 2048 * 256);
     const { from, left } = separation.keep(1, drawn);
-    const loudest = Math.max(...left);
-    expect(loudest / Math.max(...song.left.slice(from, from + left.length))).toBeCloseTo(1.065, 2);
+    const peak = (sound: Float32Array) => sound.reduce((a, b) => Math.max(a, b));
+    expect(peak(left) / peak(song.left.slice(from, from + left.length))).toBeCloseTo(1.065, 2);
   });
 
   test("a computer slower than the song starts where it can stay ahead of it", () => {

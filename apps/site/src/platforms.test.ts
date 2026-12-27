@@ -1,5 +1,11 @@
-import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
 import { detectPlatform, findAsset, PLATFORMS } from "./platforms";
+
+const workflow = readFileSync(
+  new URL("../../../.github/workflows/release.yml", import.meta.url),
+  "utf8",
+);
 
 test("detectPlatform names the build for each kind of computer and phone", () => {
   const agents: [string, ReturnType<typeof detectPlatform>][] = [
@@ -14,10 +20,7 @@ test("detectPlatform names the build for each kind of computer and phone", () =>
   for (const [agent, platform] of agents) expect(detectPlatform(agent)).toBe(platform);
 });
 
-test("each direct download names a file the release workflow uploads", async () => {
-  const workflow = await Bun.file(
-    `${import.meta.dir}/../../../.github/workflows/release.yml`,
-  ).text();
+test("each direct download names a file the release workflow uploads", () => {
   const files = PLATFORMS.flatMap(
     (p) => p.href.match(/\/releases\/latest\/download\/(.+)$/)?.[1] ?? [],
   );
@@ -42,10 +45,7 @@ test("findAsset picks the signed APK from the newest release", () => {
   expect(findAsset({}, apk)).toBeNull();
 });
 
-test("the release workflow builds the APK the Android button looks for", async () => {
-  const workflow = await Bun.file(
-    `${import.meta.dir}/../../../.github/workflows/release.yml`,
-  ).text();
+test("the release workflow builds the APK the Android button looks for", () => {
   expect(workflow).toContain("uses: ./.github/workflows/android.yml");
   expect(workflow).toMatch(/needs: \[build, android\]/);
 });

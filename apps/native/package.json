@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run scripts/tauri.ts dev",
-    "build": "bun run scripts/tauri.ts build",
-    "android": "bun run scripts/tauri.ts android",
+    "dev": "node scripts/tauri.ts dev",
+    "build": "node scripts/tauri.ts build",
+    "android": "node scripts/tauri.ts android",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {

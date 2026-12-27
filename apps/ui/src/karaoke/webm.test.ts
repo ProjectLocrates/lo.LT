@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { webmIndex } from "./webm";
 
 /** An element: its id, its size in two bytes, and what is in it. */

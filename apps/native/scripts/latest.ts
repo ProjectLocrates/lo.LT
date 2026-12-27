@@ -1,5 +1,5 @@
 // Write latest.json, which tells the desktop apps of a new release (src-tauri/src/updates.rs):
-//   bun run apps/native/scripts/latest.ts <folder with the release's files> <owner/repo> <tag>
+//   node apps/native/scripts/latest.ts <folder with the release's files> <owner/repo> <tag>
 // Each file's signature lies beside it, in a .sig file.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ const FILES = {
 
 const [folder, repo, tag] = process.argv.slice(2);
 if (!folder || !repo || !tag) {
-  console.error("usage: bun run latest.ts <folder> <owner/repo> <tag>");
+  console.error("usage: node latest.ts <folder> <owner/repo> <tag>");
   process.exit(1);
 }
 

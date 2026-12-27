@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import type { Playlist, PlaylistId, SavedTrack, Track, TrackId } from "@looptone/core";
+import { describe, expect, test } from "vitest";
 import {
   initialLibrary,
   type LibraryAction,

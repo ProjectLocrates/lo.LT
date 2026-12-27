@@ -1,11 +1,12 @@
 // Build what the app ships, then run the Tauri CLI.
 //
-// Desktop: `bun run scripts/tauri.ts dev|build`. The UI build is rebuilt every time.
+// Desktop: `node scripts/tauri.ts dev|build`. The UI build is rebuilt every time.
 //
-// Android: `bun run scripts/tauri.ts android [tauri android build args]`. Builds the UI, puts it
+// Android: `node scripts/tauri.ts android [tauri android build args]`. Builds the UI, puts it
 // where the plugin's Android library takes it from (plugin/android/prebuilt), makes
 // src-tauri/gen/android and builds an APK for arm64 phones. Needs the Android SDK, NDK and a JDK
 // (README.md).
+import { execSync, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -17,34 +18,33 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const [mode, ...tauriArgs] = process.argv.slice(2);
 if (mode !== "dev" && mode !== "build" && mode !== "android") {
-  console.error("usage: bun run scripts/tauri.ts dev|build|android [tauri args]");
+  console.error("usage: node scripts/tauri.ts dev|build|android [tauri args]");
   process.exit(1);
 }
 
-const appDir = join(import.meta.dir, "..");
+const appDir = join(import.meta.dirname, "..");
 const root = join(appDir, "../..");
-// `bun x tauri` loses the quotes around arguments on Windows, so run the CLI's script directly.
-const tauri = Bun.resolveSync("@tauri-apps/cli/tauri.js", appDir);
+// `pnpm tauri` is a .cmd file on Windows, which Node starts only through a shell, and that loses the
+// quotes around arguments. So run the CLI's script directly.
+const cli = fileURLToPath(import.meta.resolve("@tauri-apps/cli/tauri.js"));
 
-function run(cmd: string[], cwd = root): void {
-  // The environment as it is now, with what this script set (Bun's default is the one it started with).
-  const { exitCode } = Bun.spawnSync(cmd, {
-    cwd,
-    env: process.env,
-    stdio: ["inherit", "inherit", "inherit"],
-  });
-  if (exitCode !== 0) process.exit(exitCode);
+function tauri(...args: string[]): void {
+  const { status } = spawnSync(process.execPath, [cli, ...args], { cwd: appDir, stdio: "inherit" });
+  if (status !== 0) process.exit(status ?? 1);
 }
 
+const buildUi = () => execSync("pnpm --filter @looptone/ui build", { cwd: root, stdio: "inherit" });
+
 function buildDesktop(mode: "dev" | "build"): void {
-  run(["bun", "run", "--filter", "@looptone/ui", "build"]);
+  buildUi();
   // With the owner's signing key, a build also makes what installed apps update to (README.md).
   const createUpdaterArtifacts = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY);
   const config = JSON.stringify({ bundle: { createUpdaterArtifacts } });
-  run(["bun", tauri, mode, "--config", config, ...tauriArgs], appDir);
+  tauri(mode, "--config", config, ...tauriArgs);
 }
 
 function buildAndroid(): void {
@@ -56,7 +56,7 @@ function buildAndroid(): void {
 
   // The UI, as assets that ServerPlugin.kt unpacks on the phone. Without karaoke's 28 MB engine:
   // phones have no karaoke (apps/ui/src/platform.ts).
-  run(["bun", "run", "--filter", "@looptone/ui", "build"]);
+  buildUi();
   const assets = join(appDir, "plugin/android/prebuilt/assets/looptone");
   rmSync(assets, { recursive: true, force: true });
   cpSync(join(root, "apps/ui/dist"), join(assets, "ui"), {
@@ -72,10 +72,7 @@ function buildAndroid(): void {
   // so the app's libraries must be unpacked on install.
   const gen = join(appDir, "src-tauri/gen/android");
   if (!existsSync(gen))
-    run(
-      ["bun", tauri, "android", "init", "--ci", "--skip-targets-install", "--config", config],
-      appDir,
-    );
+    tauri("android", "init", "--ci", "--skip-targets-install", "--config", config);
   // Looptone's app icon (src-tauri/icons/android) in place of the Tauri icon init puts there.
   cpSync(join(appDir, "src-tauri/icons/android"), join(gen, "app/src/main/res"), {
     recursive: true,
@@ -87,21 +84,9 @@ function buildAndroid(): void {
       "\n// Added by Looptone's scripts/tauri.ts.\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }\n",
     );
 
-  run(
-    [
-      "bun",
-      tauri,
-      "android",
-      "build",
-      "--apk",
-      "--target",
-      "aarch64",
-      "--ci",
-      "--config",
-      config,
-      ...tauriArgs,
-    ],
-    appDir,
+  tauri(
+    ...["android", "build", "--apk", "--target", "aarch64", "--ci", "--config", config],
+    ...tauriArgs,
   );
   nameApk(
     join(

@@ -22,8 +22,8 @@ server on its own.
 | Server ready | 150 ms | 20 ms |
 | Memory | 160 MB or more | About 10 MB |
 
-**The cost:** running the browser version takes Rust as well as Bun, and the first start waits for
-the server to be built.
+**The cost:** running the browser version takes Rust as well as Node and pnpm, and the first start
+waits for the server to be built.
 
 ## yt-dlp gets ready in the background
 

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { newTape, record, TapePlayer, toInt16 } from "./tape";
 
 const SONG_RATE = 44_100;

@@ -132,7 +132,7 @@ fn start_server(app: &AppHandle, port: u16) -> Result<Url, String> {
     let listener = looptone_server::listen(port).map_err(|_| {
         format!(
             "Port {port} is already in use, so Looptone can't start its server.\n\n\
-             Close the program that uses it (a Looptone server started with `bun run start`?) \
+             Close the program that uses it (a Looptone server run from source?) \
              or set LOOPTONE_PORT to another port."
         )
     })?;
