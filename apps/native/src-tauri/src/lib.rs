@@ -25,6 +25,8 @@ struct Server {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    use_fast_graphics_card();
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder
@@ -74,6 +76,17 @@ pub fn run() {
                 updates::install(_app, false);
             }
         });
+}
+
+/// On a laptop with two graphics cards, WebView2 runs on the slow one, which also draws the screen.
+/// Karaoke's model keeps that one so busy that every window stutters, and Windows ignores the page's
+/// own wish for the fast one (WebGPU's `powerPreference`). WebView2 adds this variable to the
+/// arguments each window gives it, so it must be set before the first window opens.
+#[cfg(windows)]
+fn use_fast_graphics_card() {
+    const ARGUMENTS: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    let given = std::env::var(ARGUMENTS).unwrap_or_default();
+    std::env::set_var(ARGUMENTS, format!("{given} --force_high_performance_gpu"));
 }
 
 /// Start the server and show its page in the main window, or why it can't start.
