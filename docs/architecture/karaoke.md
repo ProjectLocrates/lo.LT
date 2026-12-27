@@ -99,7 +99,7 @@ too slow:     |----------- singer -----------|--- no singer ----|
   nothing.
 
 Threads need memory they share, and a browser only gives that to a **cross-origin isolated** page.
-Both servers send the page with the two headers that ask for it: `Cross-Origin-Opener-Policy:
+The server sends the page with the two headers that ask for it: `Cross-Origin-Opener-Policy:
 same-origin` and `Cross-Origin-Embedder-Policy: credentialless`. Without them karaoke still works,
 on one core.
 
