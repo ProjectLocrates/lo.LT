@@ -694,6 +694,87 @@ mod tests {
         }
     }
 
+    /// The screen shows an edit before the server has it, so both must make the same one. The screen
+    /// is held to the same file by apps/ui/src/library/edits.test.ts, which also makes it.
+    #[test]
+    fn every_edit_leaves_the_list_the_screen_shows() {
+        let number = |word: &str| word.parse::<usize>().unwrap();
+        let songs = |words: &[&str]| words.iter().map(|n| song(number(n), "A")).collect::<Vec<_>>();
+        // The playlist's id, or None while the edits are to Liked songs.
+        let (mut db, mut list) = (Db::in_memory(), None);
+        // When each song taken out of Liked songs was liked, for an undo.
+        let mut liked_at = HashMap::new();
+        for line in include_str!("../../../ui/src/library/edits.txt").lines() {
+            let Some((edit, wanted)) = line.split_once(':') else { continue };
+            let wanted = songs(&wanted.split_whitespace().collect::<Vec<_>>());
+            let words: Vec<_> = edit.split(' ').collect();
+            if let ["liked" | "playlist"] = words[..] {
+                db = Db::in_memory();
+                list = None;
+            }
+            // Nobody likes two songs in one millisecond.
+            let last = now_ms();
+            while now_ms() == last {
+                std::hint::spin_loop();
+            }
+            let now = now_ms();
+            let open = list.clone().unwrap_or_default();
+            let done = db.write(|c| {
+                match words[..] {
+                    ["liked"] => {
+                        for (at, song) in (1..).zip(wanted.iter().rev()) {
+                            like(c, song, Some(at))?;
+                        }
+                    }
+                    ["playlist"] => {
+                        list = Some(create_playlist(c, None, &wanted, None, now)?.summary.id);
+                    }
+                    ["like", n] => drop(like(c, &song(number(n), "A"), None)?),
+                    ["unlike", n] => {
+                        let old = likes(c)?.into_iter().find(|l| l.track.id == id(number(n)));
+                        liked_at.extend(old.map(|old| (old.track.id, old.added_at)));
+                        unlike(c, &id(number(n)))?;
+                    }
+                    ["undo", n] => {
+                        let at = liked_at[&id(number(n))];
+                        like(c, &song(number(n), "A"), Some(at))?;
+                    }
+                    ["move", n, "last"] => {
+                        song_order::move_song(c, SongList::Liked, &id(number(n)), None)?;
+                    }
+                    ["move", n, "above", other] => {
+                        let above = id(number(other));
+                        song_order::move_song(c, SongList::Liked, &id(number(n)), Some(&above))?;
+                    }
+                    ["move", n, "from", a, "to", b] => {
+                        move_track(c, &open, number(a), number(b), &id(number(n)), now)?;
+                    }
+                    ["remove", n, "at", at] => {
+                        remove_track(c, &open, number(at), &id(number(n)), now)?;
+                    }
+                    ["add", ref added @ .., "at", at] => {
+                        add_tracks(c, &open, &songs(added), Some(number(at)), None, now)?;
+                    }
+                    ["add", ref added @ ..] => {
+                        add_tracks(c, &open, &songs(added), None, None, now)?;
+                    }
+                    _ => panic!("Unknown edit: {line}"),
+                }
+                Ok(())
+            });
+            // An edit that doesn't fit is refused, and changes nothing.
+            if let Err(e) = done {
+                assert_eq!(status(e), 409, "{line}");
+            }
+            let stored = db.read(|c| match &list {
+                Some(list) => Ok(playlist(c, list)?.tracks),
+                None => likes(c),
+            });
+            let stored: Vec<_> = stored.unwrap().into_iter().map(|saved| saved.track).collect();
+            assert_eq!(stored, wanted, "{line}");
+        }
+    }
+
     #[test]
     fn reports_of_one_listen_make_one_play_that_only_grows() {
         let db = Db::in_memory();
