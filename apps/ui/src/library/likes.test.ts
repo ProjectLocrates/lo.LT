@@ -21,8 +21,8 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 /**
  * The screen's library against a server the test runs by hand. Each request waits twice: until the
  * server handles it, and until its answer arrives, so answers can come late and out of order.
- * The server keeps its songs with the screen's own code. The real one is held to the same rules by
- * the tests of apps/native/server/src/song_order.rs.
+ * The server keeps its songs with the screen's own code: edits.test.ts shows that the real one makes
+ * the same edits.
  */
 function setup(likedAtFirst: readonly number[]) {
   let server = libraryReducer(initialLibrary, {
