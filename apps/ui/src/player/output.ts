@@ -151,7 +151,11 @@ export class Output extends EventTarget {
   /** Loads karaoke's player into the audio engine, once. */
   private playerCode: Promise<void> | null = null;
 
-  constructor(volume: number) {
+  /** `startS`: where the song restored from last time waits, until the first song loads. */
+  constructor(
+    volume: number,
+    private startS = 0,
+  ) {
     super();
     this.level = volume;
     const deck = (): Deck => {
@@ -199,10 +203,15 @@ export class Output extends EventTarget {
     return this.active.el.playbackRate;
   }
   get currentTime(): number {
-    return this.active.el.currentTime;
+    return this.track ? this.active.el.currentTime : this.startS;
   }
   set currentTime(seconds: number) {
-    this.active.el.currentTime = seconds;
+    if (this.track) {
+      this.active.el.currentTime = seconds;
+      return;
+    }
+    this.startS = seconds;
+    this.dispatchEvent(new Event("seeking"));
   }
   get volume(): number {
     return this.level;

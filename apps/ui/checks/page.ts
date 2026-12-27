@@ -44,6 +44,8 @@ async function openFrame(path: string, size: Size): Promise<Frame> {
 
 /** The app in a frame, with a song in the player. Songs never sound: play() does nothing. */
 async function openApp(size: Size): Promise<Frame> {
+  // Each check starts with an empty player, not with the queue the last one left.
+  localStorage.removeItem("looptone.queue");
   const { frame, win, doc } = await openFrame("/liked", size);
   win.HTMLMediaElement.prototype.play = () => Promise.resolve();
   await until("the liked songs", () => doc.querySelector(".list-actions .pink-play:enabled"));
@@ -575,6 +577,48 @@ async function playButtons(path: string): Promise<void> {
   app.frame.remove();
 }
 
+/** Closing the app and opening it again keeps the queue, shuffle, repeat and the spot in the song. */
+async function reopenApp(path: string): Promise<void> {
+  const size = { width: 1280, height: 800 };
+  const read = ({ doc }: Frame) => ({
+    song: doc.querySelector(".player .track-title")?.textContent,
+    queue: [...doc.querySelectorAll(".queue-rows .track-title")].map((el) => el.textContent),
+    shuffle: doc.querySelector('.player [aria-label="Shuffle"]')?.getAttribute("aria-pressed"),
+    repeat: !!doc.querySelector('.player [aria-label="Repeat: all songs"]'),
+    second: Number(doc.querySelector<HTMLInputElement>(".player .progress .slider")?.value) / 1000,
+  });
+  const first = await openApp(size);
+  const played = pretendSound(first.win);
+  await go(first, path, ".song-row");
+  const press = ({ doc }: Frame, selector: string) =>
+    doc.querySelector<HTMLElement>(selector)?.click();
+  press(first, '.player [aria-label="Shuffle"]');
+  press(first, '.player [aria-label="Repeat: off"]');
+  press(first, '.song-row[data-row="2"] .row-play');
+  await sleep(50);
+  for (let i = 0; i < 20; i++) played.pass(2);
+  await sleep(50);
+  const before = read(first);
+  must(before.shuffle === "true" && before.repeat, "shuffle or repeat did not turn on");
+  must(before.queue.length > 2 && before.second === 40, "the playlist is not playing");
+  first.win.dispatchEvent(new first.win.Event("pagehide"));
+  first.frame.remove();
+
+  const again = await openFrame("/", size);
+  const sound = pretendSound(again.win);
+  await until("the song from last time", () => again.doc.querySelector(".player-song"));
+  await sleep(300);
+  const [was, is] = [before, read(again)].map((x) => JSON.stringify(x));
+  must(is === was, `it opened with ${is} instead of ${was}`);
+  must(!sound.log.playing, "it started playing by itself");
+  press(again, ".player .play-btn");
+  await until("the song to play on", () => sound.log.playing);
+  await sleep(50);
+  must(sound.at() === 40, `the song went on from ${sound.at()} s`);
+  must(read(again).queue.join() === before.queue.join(), "playing on changed the queue");
+  again.frame.remove();
+}
+
 export type Report = {
   done: boolean;
   looks: number;
@@ -603,6 +647,7 @@ window.check = async (jobs, site, playlist, long) => {
     ["song lists", () => songLists(playlist)],
     ["long list", () => longList(long)],
     ["play buttons", () => playButtons(playlist)],
+    ["reopening", () => reopenApp(playlist)],
   ];
   for (const [name, step] of steps) {
     report.steps.push({ name, at: Math.round((performance.now() - start) / 1000) });

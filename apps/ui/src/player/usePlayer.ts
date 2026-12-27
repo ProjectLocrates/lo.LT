@@ -19,17 +19,28 @@ import {
   putPlay,
   youtubeUnreachable,
 } from "../api";
-import { loadVolume, saveResume, saveVolume } from "../storage";
+import { loadQueue, loadResume, loadVolume, saveQueue, saveResume, saveVolume } from "../storage";
 import { listenToAndroid, showOnAndroid } from "./androidMedia";
 import { endKaraoke } from "./karaokeStore";
-import { finished, heard, type Listen, newListenId, seeked, startListen, toReport } from "./listen";
+import {
+  finished,
+  heard,
+  type Listen,
+  newListenId,
+  resumeFrom,
+  seeked,
+  startListen,
+  toReport,
+} from "./listen";
 import { Output } from "./output";
 import {
-  initialPlayer,
   type PlayerAction,
   type PlayerState,
   playerReducer,
   type QueueEntry,
+  restorePlayer,
+  toSaved,
+  waiting,
 } from "./player";
 
 /** A button on a message, such as Undo. */
@@ -70,10 +81,21 @@ export type Player = {
  */
 const SAVE_RESUME_EVERY_MS = 5000;
 
+/** The second at which the song restored from last time stopped. */
+function restoredSecond(track: Track | null): number {
+  const resume = loadResume();
+  if (!track || resume?.track.id !== track.id) return 0;
+  return resumeFrom(resume.positionMs, track.durationMs) / 1000;
+}
+
 export function usePlayer(notify: Notify): Player {
-  const [audio] = useState(() => new Output(loadVolume()));
-  const [state, dispatch] = useReducer(playerReducer, initialPlayer);
+  const [state, dispatch] = useReducer(playerReducer, null, () => restorePlayer(loadQueue()));
   const track = current(state.queue);
+  const [audio] = useState(() => new Output(loadVolume(), restoredSecond(track)));
+  const restored = waiting(state);
+
+  const { queue, suggested } = state;
+  useEffect(() => saveQueue(toSaved({ queue, suggested })), [queue, suggested]);
 
   /** The listen to the current song. A new one starts with every cue to start a song. */
   const listen = useRef<Listen | null>(null);
@@ -107,6 +129,12 @@ export function usePlayer(notify: Notify): Player {
         notify("The browser blocked playback. Press play to start.", "error");
     });
   }, [audio, notify]);
+
+  /** Play what is paused. The song restored from last time is not loaded yet, so it starts. */
+  const resume = useCallback(() => {
+    if (!restored) playAudio();
+    else dispatch({ type: "replaceCurrent", track: restored, fromMs: audio.currentTime * 1000 });
+  }, [audio, restored, playAudio]);
 
   // The audio element follows the cue, once per cue.
   const applied = useRef(0);
@@ -191,14 +219,16 @@ export function usePlayer(notify: Notify): Player {
     if (state.error) notify(state.error.text, "error");
   }, [state.error, notify]);
 
-  // Warm up the stream URLs of the next 2 YouTube songs whenever they change.
+  // Warm up the stream URLs of the next 2 YouTube songs whenever they change, or of the song
+  // restored from last time, which is the one to play next.
   const prefetched = useRef("");
   useEffect(() => {
-    const ids = upcoming(state.queue, 2).flatMap((t) => videoIdOf(t.id) ?? []);
+    const soon = restored ? [restored] : upcoming(state.queue, 2);
+    const ids = soon.flatMap((t) => videoIdOf(t.id) ?? []);
     const key = ids.join();
     if (key && key !== prefetched.current) prefetch(ids);
     prefetched.current = key;
-  }, [state.queue]);
+  }, [state.queue, restored]);
 
   // Fetch suggestions once per current track when the queue is about to run out. YouTube's
   // "up next" needs a YouTube song to start from, so a local file gets none.
@@ -218,7 +248,7 @@ export function usePlayer(notify: Notify): Player {
     );
   }, [seed]);
 
-  useMediaSession(audio, track, dispatch, playAudio);
+  useMediaSession(audio, track, dispatch, resume);
 
   const dislike = (song: Track, onUndo?: () => void) => {
     const undo = () =>
@@ -233,7 +263,7 @@ export function usePlayer(notify: Notify): Player {
   const togglePlay = () => {
     if (!track) return;
     if (audio.error) dispatch({ type: "jumpTo", index: state.queue.position });
-    else if (audio.paused) playAudio();
+    else if (audio.paused) resume();
     else audio.pause();
   };
 
@@ -285,7 +315,7 @@ function useMediaSession(
   audio: Output,
   track: Track | null,
   dispatch: Dispatch<PlayerAction>,
-  playAudio: () => void,
+  resume: () => void,
 ) {
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
@@ -303,7 +333,7 @@ function useMediaSession(
     if (!("mediaSession" in navigator)) return;
     const session = navigator.mediaSession;
     const actions: [MediaSessionAction, MediaSessionActionHandler][] = [
-      ["play", playAudio],
+      ["play", resume],
       ["pause", () => audio.pause()],
       ["previoustrack", () => dispatch({ type: "previous", positionMs: audio.currentTime * 1000 })],
       ["nexttrack", () => dispatch({ type: "next" })],
@@ -338,7 +368,7 @@ function useMediaSession(
       for (const [action] of actions) setHandler(action, null);
       for (const name of events) audio.removeEventListener(name, sync);
     };
-  }, [audio, dispatch, playAudio]);
+  }, [audio, dispatch, resume]);
 
   // The Android app's notification and lock screen, which the Media Session doesn't reach.
   useEffect(() => {
@@ -347,7 +377,7 @@ function useMediaSession(
     audio.addEventListener("play", show);
     audio.addEventListener("pause", show);
     const stop = listenToAndroid((action) => {
-      if (action === "play") playAudio();
+      if (action === "play") resume();
       else if (action === "pause") audio.pause();
       else if (action === "next") dispatch({ type: "next" });
       else dispatch({ type: "previous", positionMs: audio.currentTime * 1000 });
@@ -357,5 +387,5 @@ function useMediaSession(
       audio.removeEventListener("pause", show);
       stop();
     };
-  }, [audio, track, dispatch, playAudio]);
+  }, [audio, track, dispatch, resume]);
 }

@@ -2,6 +2,8 @@ import { current } from "@looptone/core";
 import { useQuery } from "@tanstack/react-query";
 import { artistNames, formatDuration, formatTime } from "../format";
 import { useGuess } from "../player/guess";
+import { resumeFrom } from "../player/listen";
+import { waiting } from "../player/player";
 import { useAudioState } from "../player/useAudioState";
 import type { Player } from "../player/usePlayer";
 import { queries } from "../queries";
@@ -9,22 +11,20 @@ import { loadResume } from "../storage";
 import { Cover } from "./Cover";
 import { PlayButton } from "./PlayButton";
 
-/** Closer to the end than this, resuming starts the song over instead. */
-const NEAR_END_MS = 5000;
-
 /**
- * The song playing now, or else the last song played, at the point it stopped. This device keeps
+ * The song in the player, or else the last song played, at the point it stopped. This device keeps
  * that point every few seconds; the server has it as of the last report, which another device
- * (the desktop app or a browser) may have sent later. The newer listen wins. Shows nothing on a
- * fresh install.
+ * (the desktop app or a browser) may have sent later. The newer listen wins, also over the song
+ * the player restored from last time. Shows nothing on a fresh install.
  */
 export function ResumeCard({ player }: { player: Player }) {
   const { state, dispatch, audio, togglePlay } = player;
-  const live = current(state.queue);
   const now = useAudioState(audio);
   const server = useQuery(queries.lastPlay()).data ?? null;
   const local = loadResume();
-  const saved = local && (!server || local.playedAt >= server.playedAt) ? local : server;
+  const elsewhere = server && (!local || server.playedAt > local.playedAt) ? server : null;
+  const saved = elsewhere ?? local;
+  const live = elsewhere && waiting(state) ? null : current(state.queue);
   const track = live ?? saved?.track;
   useGuess(live ? null : track);
   if (!track) return null;
@@ -34,8 +34,12 @@ export function ResumeCard({ player }: { player: Player }) {
   const playing = live !== null && !now.paused;
   const resume = () => {
     if (live) return togglePlay();
-    const fromMs = durationMs && positionMs > durationMs - NEAR_END_MS ? 0 : positionMs;
-    dispatch({ type: "playNow", tracks: [track], start: 0, fromMs });
+    dispatch({
+      type: "playNow",
+      tracks: [track],
+      start: 0,
+      fromMs: resumeFrom(positionMs, durationMs),
+    });
   };
 
   return (

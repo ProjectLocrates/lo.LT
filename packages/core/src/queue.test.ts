@@ -9,6 +9,7 @@ import {
   move,
   needsAutoplay,
   next,
+  parseQueue,
   playNext,
   playNow,
   previous,
@@ -192,5 +193,31 @@ describe("looking ahead", () => {
   test("autoplay suggestions skip tracks already in the queue", () => {
     const q = appendAutoplay(playNow(emptyQueue, [a, b]), [b, c, c, d]);
     expect(playOrder(q)).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+describe("a stored queue", () => {
+  const stored = (q: unknown) => parseQueue(JSON.parse(JSON.stringify(q)));
+  const shuffled = setShuffle(setLoop(playNow(emptyQueue, [a, b, c, d], 2), true), true, seeded());
+
+  test("comes back as it was, with its play order and settings", () => {
+    const q = jumpTo(setRepeat(shuffled, "all"), 1).queue;
+    expect(stored(q)).toEqual(q);
+  });
+
+  test("keeps its settings when it holds no songs", () => {
+    const q = setShuffle(emptyQueue, true);
+    expect(stored(q)).toEqual(q);
+  });
+
+  test.each([
+    ["nothing", null],
+    ["a broken song", { ...shuffled, items: [a, b, c, { id: "nope" }] }],
+    ["a song missing from the play order", { ...shuffled, order: [0, 1, 2] }],
+    ["a song twice in the play order", { ...shuffled, order: [0, 1, 2, 2] }],
+    ["a position past the end", { ...shuffled, position: 4 }],
+    ["an unknown repeat", { ...shuffled, repeat: "twice" }],
+  ])("is refused when it is %s", (_, value) => {
+    expect(stored(value)).toBeNull();
   });
 });

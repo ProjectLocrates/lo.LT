@@ -7,6 +7,9 @@ import {
   type PlayerState,
   playerReducer,
   queueView,
+  restorePlayer,
+  toSaved,
+  waiting,
 } from "./player";
 
 const track = (name: string): Track => ({
@@ -194,5 +197,27 @@ describe("the queue panel", () => {
     const entry = queueView(s).fromYou.find((e) => e.track === c);
     if (entry) s = playerReducer(s, { type: "jumpTo", index: entry.index });
     expect(started(s)).toBe("c");
+  });
+});
+
+describe("opening the app again", () => {
+  const before = run(
+    { type: "shuffle", on: true },
+    { type: "playNow", tracks: [a, b], start: 1 },
+    { type: "suggestions", after: b.id, suggestions: suggest(x) },
+  );
+  const after = restorePlayer(toSaved(before));
+
+  test("brings back the queue, shuffle and what was suggested", () => {
+    expect(after.queue).toEqual(before.queue);
+    expect(queueView(after)).toEqual(queueView(before));
+  });
+
+  test("plays nothing until the song waiting there is started, from where it stopped", () => {
+    expect(after.cue.kind).toBe("stop");
+    expect(waiting(after)).toEqual(b);
+    const s = playerReducer(after, { type: "replaceCurrent", track: b, fromMs: 42_000 });
+    expect(s.cue).toMatchObject({ kind: "start", track: b, fromMs: 42_000 });
+    expect(waiting(s)).toBeNull();
   });
 });

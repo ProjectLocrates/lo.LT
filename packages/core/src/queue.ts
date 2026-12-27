@@ -1,4 +1,4 @@
-import type { Track } from "./types";
+import { parseTrack, type Track } from "./types";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -209,6 +209,24 @@ export function appendAutoplay(q: Queue, suggestions: readonly Track[]): Queue {
     return true;
   });
   return append(q, fresh);
+}
+
+/** Parse a queue that was stored as JSON. Returns null when any part has the wrong shape. */
+export function parseQueue(value: unknown): Queue | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { items, order, position, shuffle, repeat, autoplay, loop } = value as Partial<Queue>;
+  if (!Array.isArray(items) || !Array.isArray(order)) return null;
+  if (typeof shuffle !== "boolean" || typeof autoplay !== "boolean" || typeof loop !== "boolean")
+    return null;
+  if (repeat !== "off" && repeat !== "all" && repeat !== "one") return null;
+  const tracks = items.map(parseTrack).filter((t) => t !== null);
+  if (tracks.length !== items.length || order.length !== items.length) return null;
+  // The play order holds every item once.
+  const places = new Set(order);
+  if (places.size !== items.length || !items.every((_, i) => places.has(i))) return null;
+  if (typeof position !== "number" || !Number.isInteger(position)) return null;
+  if (items.length === 0 ? position !== -1 : position < 0 || position >= items.length) return null;
+  return { items: tracks, order, position, shuffle, repeat, autoplay, loop };
 }
 
 /** After the last track, the queue starts over. */

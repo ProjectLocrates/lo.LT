@@ -23,6 +23,7 @@ import {
   type Track,
   type TrackId,
 } from "@looptone/core";
+import type { SavedQueue } from "../storage";
 
 /** What the audio element must do next. `seq` changes on every cue, so the same cue twice still runs. */
 export type Cue =
@@ -81,6 +82,27 @@ export const initialPlayer: PlayerState = {
   error: null,
   failures: 0,
 };
+
+/** What to store of the player, for `restorePlayer` the next time the app opens. */
+export const toSaved = ({ queue, suggested }: Pick<PlayerState, "queue" | "suggested">) => ({
+  queue,
+  suggested: queue.items.flatMap((track, i) => {
+    const why = suggested.get(track);
+    return why === undefined ? [] : [[i, why] as const];
+  }),
+});
+
+/** The player as it was last time. No cue: nothing loads or plays until the user presses play. */
+export function restorePlayer(saved: SavedQueue | null): PlayerState {
+  if (!saved) return initialPlayer;
+  const { queue } = saved;
+  const suggested = new Map(saved.suggested.map(([i, why]) => [queue.items[i] as Track, why]));
+  return { ...initialPlayer, queue, suggested };
+}
+
+/** The song restored from last time, while neither it nor another has been started yet. */
+export const waiting = (s: PlayerState): Track | null =>
+  s.cue.seq === 0 ? current(s.queue) : null;
 
 export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
   switch (a.type) {

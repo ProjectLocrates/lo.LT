@@ -53,6 +53,13 @@ export const finished = (listen: Listen, durationMs: number): Listen => ({
   lastMs: null,
 });
 
+/** Closer to the end than this, resuming starts the song over instead. */
+const NEAR_END_MS = 5000;
+
+/** Where to resume a song that stopped at `positionMs`. */
+export const resumeFrom = (positionMs: number, durationMs: number): number =>
+  durationMs > 0 && positionMs > durationMs - NEAR_END_MS ? 0 : positionMs;
+
 /** What to tell the server. Null until some of the song was heard: a song that never loaded is no play. */
 export function toReport(listen: Listen): PlayReport | null {
   if (listen.msListened <= 0 && !listen.ended) return null;
