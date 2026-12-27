@@ -132,8 +132,8 @@ export function usePlayer(notify: Notify): Player {
 
   /** Play what is paused. The song restored from last time is not loaded yet, so it starts. */
   const resume = useCallback(() => {
-    if (!restored) playAudio();
-    else dispatch({ type: "replaceCurrent", track: restored, fromMs: audio.currentTime * 1000 });
+    if (restored) dispatch({ type: "resume", fromMs: audio.currentTime * 1000 });
+    else playAudio();
   }, [audio, restored, playAudio]);
 
   // The audio element follows the cue, once per cue.

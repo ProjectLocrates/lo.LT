@@ -216,8 +216,15 @@ describe("opening the app again", () => {
   test("plays nothing until the song waiting there is started, from where it stopped", () => {
     expect(after.cue.kind).toBe("stop");
     expect(waiting(after)).toEqual(b);
-    const s = playerReducer(after, { type: "replaceCurrent", track: b, fromMs: 42_000 });
+    const s = playerReducer(after, { type: "resume", fromMs: 42_000 });
     expect(s.cue).toMatchObject({ kind: "start", track: b, fromMs: 42_000 });
     expect(waiting(s)).toBeNull();
+  });
+
+  test("the last song still waits after next, which has nowhere to go", () => {
+    const last = restorePlayer(toSaved(run({ type: "playNow", tracks: [a, b], start: 1 })));
+    const s = playerReducer(last, { type: "next" });
+    expect(s.cue.kind).toBe("stop");
+    expect(waiting(s)).toEqual(b);
   });
 });

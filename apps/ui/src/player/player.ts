@@ -46,6 +46,8 @@ export type PlayerState = {
    */
   readonly suggested: ReadonlyMap<Track, string>;
   readonly cue: Cue;
+  /** False until a song starts: the one restored from last time is not loaded yet. */
+  readonly started: boolean;
   readonly error: Notice | null;
   /** Streams that failed in a row. */
   readonly failures: number;
@@ -58,6 +60,8 @@ export type PlayerAction =
   /** `loop`: the list starts over after its last song, as a playlist does. */
   | { type: "playNow"; tracks: readonly Track[]; start: number; fromMs?: number; loop?: boolean }
   | { type: "append"; tracks: readonly Track[] }
+  /** Start the song restored from last time, from `fromMs`. */
+  | { type: "resume"; fromMs: number }
   | { type: "next" }
   | { type: "previous"; positionMs: number }
   | { type: "ended" }
@@ -79,6 +83,7 @@ export const initialPlayer: PlayerState = {
   queue: emptyQueue,
   suggested: new Map(),
   cue: { seq: 0, kind: "stop" },
+  started: false,
   error: null,
   failures: 0,
 };
@@ -101,8 +106,7 @@ export function restorePlayer(saved: SavedQueue | null): PlayerState {
 }
 
 /** The song restored from last time, while neither it nor another has been started yet. */
-export const waiting = (s: PlayerState): Track | null =>
-  s.cue.seq === 0 ? current(s.queue) : null;
+export const waiting = (s: PlayerState): Track | null => (s.started ? null : current(s.queue));
 
 export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
   switch (a.type) {
@@ -115,6 +119,8 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
       const added = withQueue(s, append(s.queue, a.tracks));
       return s.queue.position === -1 ? start(added) : added;
     }
+    case "resume":
+      return start(s, a.fromMs);
     case "next":
       return step(s, next(s.queue));
     case "previous":
@@ -212,7 +218,11 @@ function step(s: PlayerState, { queue, play }: Step): PlayerState {
 function start(s: PlayerState, fromMs = 0): PlayerState {
   const track = current(s.queue);
   const seq = s.cue.seq + 1;
-  return { ...s, cue: track ? { seq, kind: "start", track, fromMs } : { seq, kind: "stop" } };
+  return {
+    ...s,
+    started: true,
+    cue: track ? { seq, kind: "start", track, fromMs } : { seq, kind: "stop" },
+  };
 }
 
 function withQueue(s: PlayerState, queue: Queue): PlayerState {
