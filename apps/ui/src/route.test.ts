@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import type { PlaylistId } from "@looptone/core";
+import { describe, expect, test } from "vitest";
 import { parseUrl, type Route, routeUrl } from "./route";
 
 const parse = (href: string) => {

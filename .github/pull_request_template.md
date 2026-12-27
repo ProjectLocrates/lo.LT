@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] `bun lint`, `bun typecheck` and `bun run test` pass
+- [ ] `pnpm lint`, `pnpm typecheck` and `pnpm test` pass
 - [ ] Tests added or updated for changed behaviour
 - [ ] Only mock data in tests
 - [ ] One change in this pull request

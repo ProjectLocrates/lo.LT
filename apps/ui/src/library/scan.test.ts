@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { scanText } from "./scan";
 
 const last = { finishedAt: 1_000_000, songs: 412, added: 3, removed: 1, unreadable: [] };

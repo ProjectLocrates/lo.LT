@@ -1,13 +1,17 @@
 // Look at every screen of the app and at the landing site in Orca's browser, at random window
 // sizes, for the layout bugs that have come up before. Then use the app the ways that have broken:
 // see page.ts. Needs Orca running:
-//   bun run --cwd apps/ui checks [seed]
-import { mkdtempSync, rmSync } from "node:fs";
-import { cp } from "node:fs/promises";
+//   pnpm -C apps/ui checks [seed]
+import { exec, spawn } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import type { PlaylistSummary } from "@looptone/core";
+import { build as bundle } from "vite";
 import type { Found, Job, Report, Size } from "./page";
 
 const PORT = 4518;
@@ -44,40 +48,48 @@ const sizes = (random = LOOKS): Size[] => [
 ];
 
 async function orca<T>(...args: string[]): Promise<T> {
-  const proc = Bun.spawn(["orca", ...args, "--json"], { stdout: "pipe", stderr: "pipe" });
-  const answer = JSON.parse(await new Response(proc.stdout).text());
+  const proc = spawn("orca", [...args, "--json"], { stdio: ["ignore", "pipe", "ignore"] });
+  const answer = JSON.parse(await text(proc.stdout));
   if (!answer.ok) throw new Error(`orca ${args[0]}: ${JSON.stringify(answer.error)}`);
   return answer.result;
 }
 
 const dir = mkdtempSync(join(tmpdir(), "looptone-checks-"));
 const uiDir = join(dir, "ui");
-const folderOf = (project: string) => fileURLToPath(new URL(`../../${project}`, import.meta.url));
-async function build(project: string, ...command: string[]): Promise<void> {
-  const proc = Bun.spawn(command, { cwd: folderOf(project), stdout: "pipe", stderr: "pipe" });
-  const said = await Promise.all([proc.stdout, proc.stderr].map((out) => new Response(out).text()));
-  if ((await proc.exited) !== 0) throw new Error(`Building ${project} failed:\n${said.join("")}`);
-}
+const folderOf = (project: string) => join(import.meta.dirname, "../..", project);
+/** Through a shell, because pnpm is a .cmd file on Windows. */
+const build = (project: string, command: string) =>
+  promisify(exec)(command, { cwd: folderOf(project) });
 /** The real server with a made-up library: apps/native/server/src/mock.rs. */
 const MOCK = ["--features", "mock", "--example", "mock"];
 await Promise.all([
-  build("ui", "bunx", "vite", "build", "--outDir", uiDir, "--emptyOutDir"),
-  build("site", "bunx", "astro", "build", "--base", "/site", "--outDir", join(dir, "site")),
-  build("native/server", "cargo", "build", ...MOCK),
+  build("ui", `pnpm exec vite build --outDir "${uiDir}" --emptyOutDir`),
+  build("site", `pnpm exec astro build --base /site --outDir "${join(dir, "site")}"`),
+  build("native/server", `cargo build ${MOCK.join(" ")}`),
 ]);
-await cp(join(dir, "site"), join(uiDir, "site"), { recursive: true });
-const bundle = await Bun.build({
-  entrypoints: [fileURLToPath(new URL("page.ts", import.meta.url))],
+cpSync(join(dir, "site"), join(uiDir, "site"), { recursive: true });
+await bundle({
+  configFile: false,
+  logLevel: "warn",
+  publicDir: false,
+  build: {
+    lib: {
+      entry: join(import.meta.dirname, "page.ts"),
+      formats: ["es"],
+      fileName: () => "checks.js",
+    },
+    outDir: uiDir,
+    emptyOutDir: false,
+  },
 });
-await Bun.write(join(uiDir, "checks.js"), bundle.outputs[0] as Blob);
 // An empty page of the same origin: the checks open the app in frames inside it.
-await Bun.write(
+writeFileSync(
   join(uiDir, "frames.html"),
   "<!doctype html><title>Looptone checks</title><body></body>",
 );
 
 const url = `http://127.0.0.1:${PORT}`;
-const mock = Bun.spawn(["cargo", "run", "--quiet", ...MOCK], {
+const mock = spawn("cargo", ["run", "--quiet", ...MOCK], {
   cwd: folderOf("native/server"),
   env: {
     ...process.env,
@@ -85,11 +97,10 @@ const mock = Bun.spawn(["cargo", "run", "--quiet", ...MOCK], {
     LOOPTONE_DATA_DIR: join(dir, "data"),
     LOOPTONE_UI_DIR: uiDir,
   },
-  stdout: "ignore",
-  stderr: "inherit",
+  stdio: ["ignore", "ignore", "inherit"],
 });
 let lists: PlaylistSummary[] = [];
-for (const end = Date.now() + 20_000; lists.length === 0; await Bun.sleep(100)) {
+for (const end = Date.now() + 20_000; lists.length === 0; await sleep(100)) {
   if (mock.exitCode !== null || Date.now() > end) throw new Error("The mock server did not start");
   lists = await fetch(`${url}/api/playlists`).then(
     (r) => r.json() as Promise<PlaylistSummary[]>,
@@ -136,18 +147,17 @@ let report: Report = { done: false, looks: 0, found: [], errors: [], steps: [] }
 try {
   await run(`import("/checks.js").then(() => "ready")`);
   // The jobs are too long for a command line, so the page fetches them.
-  await Bun.write(join(uiDir, "jobs.json"), JSON.stringify({ jobs, site: sizes(SITE_LOOKS) }));
+  writeFileSync(join(uiDir, "jobs.json"), JSON.stringify({ jobs, site: sizes(SITE_LOOKS) }));
   await run(
     `fetch("/jobs.json").then((r) => r.json()).then(({ jobs, site }) => void check(jobs, site, "${usual}", "${long}"))`,
   );
   for (const end = Date.now() + 120_000; !report.done && Date.now() < end; ) {
-    await Bun.sleep(1000);
+    await sleep(1000);
     report = JSON.parse(await run("JSON.stringify(report)"));
   }
 } finally {
   await orca("tab", "close", "--page", page);
-  mock.kill();
-  await mock.exited;
+  if (mock.kill()) await once(mock, "exit");
   rmSync(dir, { recursive: true, force: true });
 }
 

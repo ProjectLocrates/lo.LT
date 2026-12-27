@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
 import type { Track, TrackId } from "@looptone/core";
+import { expect, test } from "vitest";
 import { suggestions } from "./suggest";
 
 const song = (n: number) =>

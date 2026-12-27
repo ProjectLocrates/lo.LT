@@ -25,14 +25,18 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/native/src-tauri -> target
-      - run: bun install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       # Without the secret the installers still build, but installed apps can't update to them.
-      - run: bun desktop:build --bundles ${{ matrix.bundles }}
+      - run: pnpm desktop:build --bundles ${{ matrix.bundles }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -56,7 +60,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -81,7 +87,7 @@ jobs:
             exit 0
           fi
           mv artifacts/*.exe.sig artifacts/Looptone-Setup.exe.sig
-          bun run apps/native/scripts/latest.ts artifacts "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          node apps/native/scripts/latest.ts artifacts "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
           rm artifacts/*.sig
       - uses: softprops/action-gh-release@v2
         with:

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { createFft } from "./fft";
 
 /** The plain O(n²) transform the FFT must agree with. */

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { createWrites } from "./writes";
 
 /** A write the test finishes by hand. */

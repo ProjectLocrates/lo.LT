@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
 import type { PlaylistId, PlaylistSummary, SavedTrack, Track } from "@looptone/core";
+import { expect, test } from "vitest";
 import { arrangeLibrary, shelfName } from "./arrange";
 
 const playlist = (name: string, updatedAt: number): PlaylistSummary => ({

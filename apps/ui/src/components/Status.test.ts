@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { HttpError } from "../api";
 import { NO_YOUTUBE, searchFailure } from "./Status";
 

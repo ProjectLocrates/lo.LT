@@ -12,24 +12,24 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Set up
 
-Install what the [README](README.md#run-it) lists (Bun, Rust, yt-dlp and Deno), then:
+Install what the [README](README.md#run-it) lists (Node, pnpm, Rust, yt-dlp and Deno), then:
 
 ```sh
-bun install
-bun dev
+pnpm install
+pnpm dev
 ```
 
-`bun dev` starts the server on port 4517 and the UI on http://localhost:5173. Both reload when you
+`pnpm dev` starts the server on port 4517 and the UI on http://localhost:5173. Both reload when you
 save a file; the server is built again first.
 
 The server keeps its library in your normal data folder. To try things without touching your own
 likes and playlists, run a second server with its own port and folder:
 
 ```sh
-LOOPTONE_PORT=4518 LOOPTONE_DATA_DIR=/tmp/looptone-test bun run --cwd apps/native/server start
+LOOPTONE_PORT=4518 LOOPTONE_DATA_DIR=/tmp/looptone-test pnpm -C apps/native/server start
 ```
 
-The repo is a Bun workspace: `packages/core` (logic shared by the UI and the landing site),
+The repo is a pnpm workspace: `packages/core` (logic shared by the UI and the landing site),
 `apps/ui`, and `apps/native`, which holds the apps and the server. The
 [system design](README.md#system-design) shows how they fit together.
 
@@ -38,10 +38,10 @@ The repo is a Bun workspace: `packages/core` (logic shared by the UI and the lan
 - Run the same checks as CI:
 
   ```sh
-  bun lint            # bun format fixes most of it
-  bun typecheck
-  bun run test
-  bun run --cwd apps/ui build
+  pnpm lint            # pnpm format fixes most of it
+  pnpm typecheck
+  pnpm test
+  pnpm -C apps/ui build
   cargo test --manifest-path apps/native/server/Cargo.toml --all-features   # the server
   ```
 

@@ -1,10 +1,11 @@
 // The screen shows an edit before the server has it, so both must make the same one. edits.txt
 // holds random edits and the list each one leaves. This holds the screen to it, and a test in
 // apps/native/server/src/library.rs holds the server to it. After changing what an edit does, make
-// the file again and run both: MAKE_EDITS=1 bun test apps/ui/src/library/edits.test.ts
-import { expect, test } from "bun:test";
+// the file again and run both: MAKE_EDITS=1 pnpm test apps/ui/src/library/edits.test.ts
+
 import { readFileSync, writeFileSync } from "node:fs";
 import type { PlaylistId, SavedTrack, TrackId } from "@looptone/core";
+import { expect, test } from "vitest";
 import { initialLibrary, type LibraryState, libraryReducer, type PlaylistEdit } from "./state";
 
 const FILE = new URL("edits.txt", import.meta.url);

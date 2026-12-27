@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { type KaraokeModel, type KaraokeSetup, karaokeVoices } from "./karaoke";
 
 const setup = (all: KaraokeModel["state"], lead: KaraokeModel["state"]): KaraokeSetup => {

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { insertNew, moveItem, removeAt } from "./list";
 
 const self = (s: string) => s;

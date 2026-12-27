@@ -1,7 +1,7 @@
 // Every queue of up to MAX songs, every setting, every button: not samples, all of them. Each step
 // is checked against a plain list of songs and a finger on the one that plays. Every state a step
 // can lead to (of up to MAX songs) is itself in the set, so the rules hold after any number of steps.
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import {
   append,
   appendAutoplay,

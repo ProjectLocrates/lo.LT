@@ -1,5 +1,5 @@
-import { describe, expect, spyOn, test } from "bun:test";
 import { current, type Track, type TrackId } from "@looptone/core";
+import { describe, expect, test, vi } from "vitest";
 import {
   initialPlayer,
   MAX_FAILURES,
@@ -100,7 +100,7 @@ describe("autoplay suggestions", () => {
 
   test("shuffle keeps the user's songs ahead of the suggestions", () => {
     // With random() at 0, the core shuffle puts a suggestion first. The player must undo that.
-    const random = spyOn(Math, "random").mockReturnValue(0);
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
     let s = playerReducer(withSuggestions(), { type: "append", tracks: [b, c] });
     s = playerReducer(s, { type: "shuffle", on: true });
     random.mockRestore();

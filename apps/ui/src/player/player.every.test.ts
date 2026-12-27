@@ -1,7 +1,8 @@
 // Random presses on the player, thousands of them, and what must hold after each.
-import { expect, test } from "bun:test";
+
 import { current, type Track, type TrackId } from "@looptone/core";
 import * as fc from "fast-check";
+import { expect, test } from "vitest";
 import { initialPlayer, type PlayerAction, type PlayerState, playerReducer } from "./player";
 
 let made = 0;

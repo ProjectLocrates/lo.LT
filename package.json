@@ -3,25 +3,25 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "workspaces": [
-    "packages/*",
-    "apps/*",
-    "apps/native/server"
-  ],
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "dev": "bun run --filter '@looptone/server' --filter '@looptone/ui' dev",
+    "dev": "pnpm --parallel --filter @looptone/server --filter @looptone/ui dev",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun test packages apps",
-    "desktop:dev": "bun run --cwd apps/native dev",
-    "desktop:build": "bun run --cwd apps/native build",
-    "android:build": "bun run --cwd apps/native android"
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "desktop:dev": "pnpm -C apps/native dev",
+    "desktop:build": "pnpm -C apps/native build",
+    "android:build": "pnpm -C apps/native android"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "@types/bun": "^1.4.5",
+    "@types/node": "^22.20.8",
     "fast-check": "^5.0.1",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

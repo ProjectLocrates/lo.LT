@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
 import type { ImportPreview, Track, TrackId } from "@looptone/core";
+import { expect, test } from "vitest";
 import { importNotes } from "./importNotes";
 
 const song = (n: number): Track => ({

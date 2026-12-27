@@ -8,9 +8,9 @@
     "./favicon.svg": "./public/favicon.svg"
   },
   "scripts": {
-    "dev": "bunx --bun vite",
+    "dev": "vite",
     "build": "vite build",
-    "checks": "bun checks/run.ts",
+    "checks": "node checks/run.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

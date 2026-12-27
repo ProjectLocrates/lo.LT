@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
 import type { Download, DownloadStatus, LocalId, Track, TrackId, VideoId } from "@looptone/core";
 import * as fc from "fast-check";
+import { expect, test } from "vitest";
 import { anyActive, listDownload, queueLocally } from "./downloadState";
 
 const song = (n: number): Track => ({

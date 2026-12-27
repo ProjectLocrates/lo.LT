@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { GAPLESS_LEAD_S, MAX_BOOST_DB, normalizationGain, transition } from "./sound";
 
 test("with no crossfade the next song starts just before the end", () => {
