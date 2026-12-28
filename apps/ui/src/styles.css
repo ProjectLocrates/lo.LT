@@ -258,8 +258,11 @@ p {
   color: var(--pink);
 }
 
-.icon-btn:hover:not(:disabled) {
-  color: var(--text);
+/* Only with a mouse: a phone keeps :hover on a button after the tap, which hid whether it is on. */
+@media (hover: hover) {
+  .icon-btn:hover:not(:disabled, [aria-pressed="true"], .dl-done) {
+    color: var(--text);
+  }
 }
 
 .icon-btn:active:not(:disabled) {
@@ -2833,8 +2836,10 @@ p {
   cursor: default;
 }
 
-.list-dl:hover:not(:disabled) {
-  color: var(--text);
+@media (hover: hover) {
+  .list-dl:hover:not(:disabled, [aria-pressed="true"]) {
+    color: var(--text);
+  }
 }
 
 .list-dl[aria-pressed="true"] {
