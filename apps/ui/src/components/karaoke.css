@@ -1,5 +1,20 @@
-.karaoke-ready {
+.karaoke-split {
   display: inline-flex;
+}
+
+/* The options' arrow belongs to the microphone, so it is narrow and close to it. */
+.icon-btn.karaoke-more {
+  width: 24px;
+  border-radius: 8px;
+}
+
+.karaoke-split > .tooltip-anchor + .tooltip-anchor {
+  margin-left: -12px;
+}
+
+/* In the player bar the options open upwards. */
+.player .karaoke-more .ic {
+  transform: rotate(180deg);
 }
 
 /* Around the microphone: a spinner until the singer first fades out, a ring that fills while the
@@ -69,8 +84,8 @@
   opacity: 1;
 }
 
-/* The popover opens where the button's tooltip is. */
-body:has(.karaoke-btn[aria-expanded="true"]) .tooltip {
+/* The options open where the tooltips are. */
+body:has(.karaoke-more[aria-expanded="true"]) .tooltip {
   display: none;
 }
 

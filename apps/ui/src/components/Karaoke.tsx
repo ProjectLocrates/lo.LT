@@ -13,7 +13,7 @@ import {
   setSinger,
   useKaraoke,
 } from "../player/karaokeStore";
-import { KaraokeIcon } from "./Icons";
+import { ChevronDownIcon, KaraokeIcon } from "./Icons";
 import { Menu } from "./Menu";
 import { ProgressRing } from "./ProgressRing";
 import { sliderFill } from "./SeekBar";
@@ -22,10 +22,9 @@ import "./sound.css";
 import "./karaoke.css";
 
 /**
- * The player bar's karaoke button. Once karaoke is set up, a press turns it on for the song playing,
- * and the next opens a popover with the singer's volume and the way to turn it off. Until then it
- * opens a popover that says what karaoke is and sets it up: nothing is downloaded before the owner
- * asks.
+ * The player bar's karaoke controls: a microphone that turns karaoke on and off, and an arrow that
+ * opens its options. Until karaoke is set up there is only the microphone, which opens a popover
+ * that says what karaoke is and sets it up: nothing is downloaded before the owner asks.
  */
 export function KaraokeButton({ track }: { track: Track | null }) {
   if (inAndroidApp) return null;
@@ -36,51 +35,54 @@ function KaraokeControl({ track }: { track: Track | null }) {
   const karaoke = useKaraoke();
   const { setup } = karaoke;
 
-  if (karaokeVoices(setup, karaoke.voices)) {
+  if (karaokeVoices(setup, karaoke.voices) && !karaoke.unsupported) {
     const on = track !== null && karaoke.on === track.id;
-    const starting = on && karaoke.starting && !karaoke.unsupported;
     const [head, text] = tipOf(karaoke, on);
     return (
-      <Tooltip
-        content={
-          <>
-            <span className="tooltip-head">{head}</span>
-            <span className="tooltip-text">{text}</span>
-          </>
-        }
-      >
-        {(describedBy) => (
-          <span
-            className="karaoke-ready"
-            // The mouse is here a moment before it presses: enough to start on the song.
-            onPointerEnter={(e) => {
-              if (track && e.pointerType === "mouse") readyKaraoke(track);
-            }}
-          >
-            <Menu
-              label="Karaoke"
+      <span className="karaoke-split">
+        <Tooltip
+          content={
+            <>
+              <span className="tooltip-head">{head}</span>
+              <span className="tooltip-text">{text}</span>
+            </>
+          }
+        >
+          {(describedBy) => (
+            <button
+              type="button"
               className="icon-btn karaoke-btn"
-              icon={
-                <>
-                  <KaraokeIcon />
-                  {starting && <span className="spinner" aria-hidden="true" />}
-                </>
-              }
-              menuLabel="Karaoke"
+              aria-label="Karaoke"
+              aria-pressed={on}
+              aria-describedby={describedBy}
+              disabled={!track}
+              // The mouse is here a moment before it presses: enough to start on the song.
+              onPointerEnter={(e) => {
+                if (track && e.pointerType === "mouse") readyKaraoke(track);
+              }}
+              onClick={() => setKaraokeOn(on ? null : track)}
+            >
+              <KaraokeIcon />
+              {on && karaoke.starting && <span className="spinner" aria-hidden="true" />}
+              {on && karaoke.failed && <span className="badge">!</span>}
+            </button>
+          )}
+        </Tooltip>
+        <Tooltip content={<span className="tooltip-head">Karaoke options</span>}>
+          {() => (
+            <Menu
+              label="Karaoke options"
+              className="icon-btn karaoke-more"
+              icon={<ChevronDownIcon size={16} />}
+              menuLabel="Karaoke options"
               width={260}
               align="end"
-              pressed={on}
-              describedBy={describedBy}
-              onPress={(open) => {
-                if (on) open();
-                else setKaraokeOn(track);
-              }}
             >
-              {(close) => <Singer state={karaoke} on={on} close={close} />}
+              {() => <Options state={karaoke} on={on} />}
             </Menu>
-          </span>
-        )}
-      </Tooltip>
+          )}
+        </Tooltip>
+      </span>
     );
   }
 
@@ -104,74 +106,51 @@ function KaraokeControl({ track }: { track: Track | null }) {
   );
 }
 
-/** What the button's tooltip says: a few words, and a line that explains them. */
+/** What the microphone's tooltip says: a few words, and a line that explains them. */
 function tipOf(state: KaraokeState, on: boolean) {
-  const { unsupported, failed, starting, singer } = state;
-  if (!on) return ["Karaoke", "Play this song without the singer."];
-  if (unsupported) return ["Karaoke", unsupported];
+  const { failed, starting, singer } = state;
+  if (!on) return ["Karaoke", "Play songs without the singer."];
   if (failed) return ["Couldn't remove the vocals", failed];
   if (starting) return ["Removing vocals", leaving(state)];
-  const level = singer === 0 ? "The singer is off." : `The singer is at ${percent(singer)}.`;
-  return ["Karaoke on", `${level} Click to change it or turn karaoke off.`];
+  return ["Karaoke on", `Singer volume: ${loudness(singer)}`];
 }
 
 /** When the singer leaves. A computer slower than the song needs a head start on it. */
-function leaving({ leavesAt }: KaraokeState): string {
+function leaving({ waiting, leavesAt }: KaraokeState): string {
+  if (waiting) return "Finishing the last song first, so it's ready next time.";
   if (leavesAt === undefined) return "The singer fades out in a moment.";
   return leavesAt === null
     ? "This song ends before that's done. Next time it plays without the singer."
     : `The singer fades out at ${formatTime(leavesAt * 1000)}. Next time it's from the start.`;
 }
 
-const percent = (level: number) => `${Math.round(level * 100)}%`;
+const loudness = (singer: number) => (singer === 0 ? "Silent" : `${Math.round(singer * 100)}%`);
 
-/** The popover while karaoke is on: how loud the singer is, and turning it off. */
-function Singer({ state, on, close }: { state: KaraokeState; on: boolean; close: () => void }) {
-  const { singer, unsupported, failed, starting } = state;
-  const problem = unsupported ?? failed;
+/** The arrow's popover: how loud the singer is and which voices go, kept for every song. */
+function Options({ state, on }: { state: KaraokeState; on: boolean }) {
+  const { singer, failed, starting } = state;
   return (
     <div className="karaoke-setup">
-      <p className="menu-title">Karaoke</p>
-      {/* Another song may start while the popover is open. */}
-      {!on ? (
-        <p className="hint">Karaoke is off.</p>
-      ) : problem ? (
-        <p className="hint">Couldn't remove the vocals. {problem}</p>
-      ) : (
-        <>
-          <label className="karaoke-singer">
-            <span className="sound-row">
-              <span>Singer</span>
-              <span className="sound-value">{singer === 0 ? "Off" : percent(singer)}</span>
-            </span>
-            <input
-              type="range"
-              className="slider"
-              aria-valuetext={singer === 0 ? "Off" : percent(singer)}
-              min={0}
-              max={100}
-              value={Math.round(singer * 100)}
-              style={sliderFill(singer)}
-              onChange={(e) => setSinger(Number(e.target.value) / 100)}
-            />
-            {starting && <span className="hint">{leaving(state)}</span>}
-          </label>
-          <BackingVocals state={state} />
-        </>
-      )}
-      <div className="karaoke-actions">
-        <button
-          type="button"
-          role="menuitem"
-          className="menu-item karaoke-action"
-          onClick={() => {
-            setKaraokeOn(null);
-            close();
-          }}
-        >
-          {on ? "Turn off" : "Close"}
-        </button>
-      </div>
+      <p className="menu-title">Karaoke options</p>
+      {on && failed && <p className="hint">Couldn't remove the vocals. {failed}</p>}
+      <label className="karaoke-singer">
+        <span className="sound-row">
+          <span>Singer volume</span>
+          <span className="sound-value">{loudness(singer)}</span>
+        </span>
+        <input
+          type="range"
+          className="slider"
+          aria-valuetext={loudness(singer)}
+          min={0}
+          max={100}
+          value={Math.round(singer * 100)}
+          style={sliderFill(singer)}
+          onChange={(e) => setSinger(Number(e.target.value) / 100)}
+        />
+        {on && starting && <span className="hint">{leaving(state)}</span>}
+      </label>
+      <BackingVocals state={state} />
     </div>
   );
 }
@@ -270,7 +249,7 @@ function SetUp({
           failed ? "Try again" : `Set up · ${mb} MB`,
           () => {
             downloadKaraokeModel("all");
-            // Karaoke starts for the song playing as soon as the vocal remover is here.
+            // Karaoke starts as soon as the vocal remover is here.
             if (track) setKaraokeOn(track);
             close();
           },
