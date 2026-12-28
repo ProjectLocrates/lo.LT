@@ -20,8 +20,8 @@ import { karaokeEngine, karaokeUnsupported, Live, type Spot } from "../karaoke/l
 import type { Engine } from "../karaoke/worker";
 
 // Karaoke's setup, the song it is on for, and how loud its singer is, shared by the player bar,
-// Settings › Karaoke and the sound engine. Karaoke is turned on for one song at a time and goes off
-// when another starts. The singer is taken out live (karaoke/live.ts), and the server keeps the
+// Settings › Karaoke and the sound engine. Once turned on, karaoke goes along from song to song
+// until it is turned off. The singer is taken out live (karaoke/live.ts), and the server keeps the
 // finished instrumental, which plays by itself the next time. The server is asked again every
 // second while the model downloads, and not at all otherwise.
 
@@ -34,7 +34,7 @@ const SINGER_KEY = "looptone.karaoke.singer";
 const VOICES_KEY = "looptone.karaoke.voices";
 
 export type KaraokeState = {
-  /** The song karaoke is on for, or null when it is off. Never stored: a reload turns it off. */
+  /** The song playing while karaoke is on, or null when it is off. Never stored: a reload turns it off. */
   on: TrackId | null;
   /** Null until the server answers, and when it can't be reached. */
   setup: KaraokeSetup | null;
@@ -48,6 +48,8 @@ export type KaraokeState = {
   singer: number;
   /** The singer is being taken out for the first time, so the song still plays as it is. */
   starting: boolean;
+  /** This song starts once the last one is finished and kept. */
+  waiting: boolean;
   /**
    * The second at which the singer leaves the song, on a computer slower than the song. Null when
    * the song ends before that, undefined when it is only a moment.
@@ -70,13 +72,21 @@ let state: KaraokeState = {
   voices: localStorage.getItem(VOICES_KEY) === "lead" ? "lead" : "all",
   singer: loadSinger(),
   starting: false,
+  waiting: false,
   leavesAt: undefined,
   failed: null,
 };
-/** The song karaoke is on for or is made ready for, and the voices the server has it without. */
-let song: { track: Track; saved: ReadonlySet<KaraokeVoices> | null } | null = null;
+/** A song, and the voices the server has it without: null until it answers. */
+type Song = { track: Track; saved: ReadonlySet<KaraokeVoices> | null };
+/** The song karaoke is on for or is made ready for. */
+let song: Song | null = null;
+/** The song after it, looked up early so that its instrumental plays from the first second. */
+let next: Song | null = null;
+let upNext: Track | null = null;
 /** Takes the singer out of that song. Null when the server's instrumental does. */
 let live: Live | null = null;
+/** The one whose instrumental is still to come and be kept. */
+let making: Live | null = null;
 /** A song that was heard, and is still being made to be saved for the next time. */
 let finishing: Live | null = null;
 let spot: () => Spot & { duration: number } = () => ({ seconds: 0, playing: false, duration: 0 });
@@ -101,6 +111,9 @@ function schedule(): void {
 
 function hearSetup(setup: KaraokeSetup | null): void {
   set({ setup });
+  // Turned on for a model that never came: it must not start by itself some other day.
+  if (setup?.all.model.state === "failed" && !karaokeVoices(setup, state.voices))
+    setKaraokeOn(null);
   // Karaoke may have been turned on while the model was still on its way.
   run();
 }
@@ -114,20 +127,37 @@ export function refreshSetup(): void {
 function choose(track: Track): void {
   if (song?.track.id === track.id) return;
   drop();
-  const chosen: NonNullable<typeof song> = { track, saved: null };
-  song = chosen;
+  song = next?.track.id === track.id ? next : lookUp(track);
+}
+
+/** Ask which voices the server has this song without. */
+function lookUp(track: Track): Song {
+  const asked: Song = { track, saved: null };
   getKaraokeSongs([track.id])
     .then(
       (ready) => {
-        chosen.saved = new Set(ready[track.id]);
+        asked.saved = new Set(ready[track.id]);
       },
       () => {
-        chosen.saved = new Set();
+        asked.saved = new Set();
       },
     )
     .then(() => {
-      if (song === chosen) run();
+      if (song === asked) run();
+      else if (next === asked) set({});
     });
+  return asked;
+}
+
+function lookAhead(): void {
+  if (state.on === null || !upNext) next = null;
+  else if (next?.track.id !== upNext.id) next = lookUp(upNext);
+}
+
+/** Instrumentals were deleted: their songs are made again. */
+function forget(gone: (id: TrackId, voices: KaraokeVoices) => boolean): void {
+  for (const s of [song, next])
+    if (s?.saved) s.saved = new Set([...s.saved].filter((v) => !gone(s.track.id, v)));
 }
 
 function drop(): void {
@@ -158,27 +188,33 @@ function run(): void {
     live = null;
   }
   // The server's instrumental has no singer at all, so it can't play with a little of them.
-  if (!live && !(saved && state.singer === 0)) {
+  const needed = !live && !(saved && state.singer === 0);
+  // Only one song is made at a time. The last one goes first, or a computer slower than its songs
+  // would never finish any.
+  const waiting = needed && finishing !== null;
+  if (needed && !waiting) {
     const { duration, ...at } = spot();
     const { track } = song;
     const length = duration || (track.durationMs ?? 0) / 1000;
-    // Only one song is made at a time, and the one being heard goes first.
-    endFinishing();
     const own = new Live(track, voices, engine, at, length, !saved, {
       onChange: () => {
         if (live === own) set(leaving(own));
       },
       onFile: (file) => {
-        if (finishing === own) endFinishing();
-        putKaraokeSong(voices, track, file).then(
-          (setup) => {
-            if (song?.saved && song.track.id === track.id)
-              song.saved = new Set([...song.saved, voices]);
-            set({ setup });
-          },
-          // It played all the same, and is made again next time.
-          () => {},
-        );
+        putKaraokeSong(voices, track, file)
+          .then(
+            (setup) => {
+              for (const s of [song, next])
+                if (s?.saved && s.track.id === track.id) s.saved = new Set([...s.saved, voices]);
+              set({ setup });
+            },
+            // It played all the same, and is made again next time.
+            () => {},
+          )
+          .then(() => {
+            if (making === own) making = null;
+            if (finishing === own) endFinishing();
+          });
       },
       onFailed: (reason, failed) => {
         if (finishing === own) endFinishing();
@@ -195,45 +231,62 @@ function run(): void {
       },
     });
     live = own;
+    making = saved ? null : own;
   }
   live?.make(on ? "all" : "ready");
-  state = { ...state, starting: on && live !== null };
-  set(live ? leaving(live) : {});
+  state = { ...state, starting: on && (live !== null || waiting), waiting: on && waiting };
+  set(live ? leaving(live) : { leavesAt: undefined });
 }
 
+/** The last song is kept, or given up on: the one playing may have waited for that. */
 function endFinishing(): void {
   finishing?.close();
   finishing = null;
+  if (state.waiting) run();
 }
 
-/** Turn karaoke on for the song playing, or off with null. */
+/** Turn karaoke on, from the song playing on, or off with null. */
 export function setKaraokeOn(track: Track | null): void {
   const id = track?.id ?? null;
   if (id === state.on) return;
   window.clearTimeout(readyTimer);
-  set({ on: id, failed: null, starting: id !== null });
-  if (!track) {
-    // What is made so far stays until another song starts, to go on from.
-    live?.make("none");
-    return;
+  state = {
+    ...state,
+    on: id,
+    failed: null,
+    starting: id !== null,
+    waiting: false,
+    leavesAt: undefined,
+  };
+  // What is made so far stays until another song starts, to go on from.
+  if (!track) live?.make("none");
+  else {
+    choose(track);
+    run();
   }
-  choose(track);
-  run();
+  lookAhead();
+  // Not before the song is chosen: its instrumental may play already, and would stop.
+  set({});
 }
 
-/** The song playing is another one now: karaoke goes off, and what was made for the last goes. */
-export function endKaraoke(now: TrackId | undefined): void {
-  if (song && song.track.id !== now) {
+/** Another song plays now: karaoke goes along if it is on, and what was made for the last goes. */
+export function followSong(now: Track | null): void {
+  if (song && song.track.id !== now?.id) {
     // A computer slower than the song isn't done yet. It goes on, so that the song plays without
     // its singer from the start the next time.
-    if (live?.heard && state.on === song.track.id && !song.saved?.has(live.voices)) {
-      endFinishing();
+    if (live?.heard && live === making && state.on === song.track.id) {
       finishing = live;
       live = null;
     }
     drop();
   }
-  if (state.on !== null && state.on !== now) setKaraokeOn(null);
+  if (state.on !== null) setKaraokeOn(now);
+}
+
+/** The song that plays after this one, or null when playback stops there. */
+export function followNextSong(track: Track | null): void {
+  upNext = track;
+  lookAhead();
 }
 
 /** Get ready to turn karaoke on for this song, so that it starts at once. */
@@ -282,7 +335,8 @@ export function removeKaraoke(voices: KaraokeVoices): void {
   if (now === null || now === voices) {
     setKaraokeOn(null);
     drop();
-  } else if (song?.saved) song.saved = new Set([now].filter((v) => song?.saved?.has(v)));
+  }
+  forget((_, v) => v === voices);
   if (finishing?.voices === voices) endFinishing();
   deleteKaraokeModel(voices).then(hearSetup, refreshSetup);
 }
@@ -296,12 +350,7 @@ export async function clearKaraokeSongs(
     : deleteKaraokeSongs();
   await clear.then((setup) => {
     // The song karaoke is on for is made again if its instrumental was one of them.
-    if (song?.saved) {
-      const { track, saved } = song;
-      const gone = (v: KaraokeVoices) =>
-        !picked || picked.some((p) => p.id === track.id && p.voices === v);
-      song.saved = new Set([...saved].filter((v) => !gone(v)));
-    }
+    forget((id, v) => !picked || picked.some((p) => p.id === id && p.voices === v));
     hearSetup(setup);
   }, refreshSetup);
 }
@@ -312,13 +361,15 @@ export const getKaraoke = (): KaraokeState => state;
 export const liveKaraoke = (id: TrackId): Live | null => (live?.track.id === id ? live : null);
 
 /**
- * The voices this song plays without from the server's instrumental, which can when karaoke is on
- * for it with no singer at all. Null when it plays another way.
+ * The voices this song plays without from the server's instrumental, which it can when karaoke is
+ * on with no singer at all, for the song playing and the one after it. Null when it plays another
+ * way.
  */
 export function instrumentalOf(id: TrackId): KaraokeVoices | null {
-  if (state.on !== id || state.singer !== 0 || live || song?.track.id !== id) return null;
+  if (state.on === null || state.singer !== 0 || (state.on === id && live)) return null;
+  const from = state.on === id ? song : next;
   const voices = karaokeVoices(state.setup, state.voices);
-  return voices && song.saved?.has(voices) ? voices : null;
+  return voices && from?.track.id === id && from.saved?.has(voices) ? voices : null;
 }
 
 /** Karaoke starts from where the sound engine says the song is. */

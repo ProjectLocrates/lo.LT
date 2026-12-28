@@ -21,7 +21,7 @@ import {
 } from "../api";
 import { loadQueue, loadResume, loadVolume, saveQueue, saveResume, saveVolume } from "../storage";
 import { listenToAndroid, showOnAndroid } from "./androidMedia";
-import { endKaraoke } from "./karaokeStore";
+import { followNextSong, followSong } from "./karaokeStore";
 import {
   finished,
   heard,
@@ -158,9 +158,9 @@ export function usePlayer(notify: Notify): Player {
   useEffect(() => audio.setNext(nextTrack), [audio, nextTrack]);
   useEffect(() => audio.connect(), [audio]);
 
-  // Karaoke is on for one song: another song starting turns it off.
-  const nowId = current(state.queue)?.id;
-  useEffect(() => endKaraoke(nowId), [nowId]);
+  // Karaoke goes along with the songs, in this order: what it knows of the next one is used first.
+  useEffect(() => followSong(track), [track]);
+  useEffect(() => followNextSong(nextTrack), [nextTrack]);
 
   useEffect(() => {
     const positionMs = () => audio.currentTime * 1000;
