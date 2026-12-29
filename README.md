@@ -2,8 +2,8 @@
   <img src="apps/ui/public/favicon.svg" alt="" width="96" height="96" />
   <h1>Looptone</h1>
   <p>
-    A self-hosted music player for desktop and the web. Stream any song, save the ones you love
-    for offline, and keep your library on your own computer.
+    A self-hosted music player for desktop, Android and the web. Stream any song, save the ones you love
+    for offline, and keep your library on your own device.
   </p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0" /></a>
 </div>
@@ -17,7 +17,7 @@
 - **Search anything**, or paste a playlist link to import it.
 - **A Home built from your listening**: what you played lately, your artists, new releases, and
   what's popular in the languages you pick.
-- **Likes and playlists stay on your computer.** No account, no sign-in.
+- **Likes and playlists stay on your device.** No account, no sign-in.
 - **Downloads** for offline listening, with their lyrics, plus your own music folder.
 - **Synced lyrics**, with the song's video beside them.
 - **Crossfade, an equalizer, volume levelling** and a sleep timer.
@@ -91,7 +91,7 @@ on macOS, and `~/.local/share/looptone` on Linux.
 
 ## System design
 
-Everything runs on your own computer. The only things that leave it are requests to YouTube and
+Everything runs on your own device. The only things that leave it are requests to YouTube and
 LRCLIB, and downloads from GitHub: yt-dlp and Deno for the desktop app, which keeps yt-dlp up to
 date, and, if you set up karaoke, the models that remove the vocals (MDX-Net HQ 4 and KARA 2). Once
 downloaded, the models run on your own computer.

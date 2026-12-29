@@ -7,7 +7,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 - **Small fixes** (a typo, an obvious bug): open a pull request straight away.
 - **Bigger changes or new features**: open an issue first, so we can agree on the idea before you
   spend time on it.
-- **Looptone stays self-hosted.** It runs on your own computer, with no accounts and no sign-in.
+- **Looptone stays self-hosted.** It runs on your own device, with no accounts and no sign-in.
   Changes that turn it into a hosted service or add accounts won't be merged.
 
 ## Set up
