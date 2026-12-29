@@ -92,38 +92,21 @@ on macOS, and `~/.local/share/looptone` on Linux.
 ## System design
 
 Everything runs on your own computer. The only things that leave it are requests to YouTube and
-LRCLIB, plus one download from GitHub if you set up karaoke.
+LRCLIB, and downloads from GitHub: yt-dlp and Deno for the desktop app, which keeps yt-dlp up to
+date, and, if you set up karaoke, the models that remove the vocals (MDX-Net HQ 4 and KARA 2). Once
+downloaded, the models run on your own computer.
 
-```mermaid
-flowchart TB
-  subgraph computer["Your computer"]
-    subgraph ui["UI · React"]
-      subgraph worker["Vocal remover · web worker"]
-        direction LR
-        stft["Song becomes a<br/>pitch picture"] --> model["AI erases<br/>the singer"]
-        model --> istft["Back to sound,<br/>played, then saved"]
-      end
-    end
-    server["Server<br/>Rust, runs yt-dlp"]
-    db[("SQLite<br/>library, plays, lyrics")]
-    files[("Song files<br/>downloads, your folder")]
-    karaoke[("Karaoke<br/>model, songs")]
-    ui --> server
-    server --> db & files & karaoke
-  end
-  subgraph internet["Internet"]
-    direction LR
-    youtube["YouTube<br/>songs, search"]
-    lrclib["LRCLIB<br/>lyrics"]
-    github["GitHub<br/>karaoke model, once"]
-    youtube ~~~ lrclib ~~~ github
-  end
-  computer --> internet
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/system-design-dark.svg" />
+    <img src="docs/system-design-light.svg" alt="On your computer, the UI talks to the server, which keeps your library and song files, and the vocal remover takes out the singer for karaoke using MDX-Net. From the internet, the server gets songs from YouTube and synced lyrics from LRCLIB." />
+  </picture>
+</p>
 
 The code is in four parts:
 
-- **UI** (`apps/ui`): the whole app, written in React. It only talks to the server.
+- **UI** (`apps/ui`): the whole app, written in React. It gets everything from the server except
+  cover pictures, which load straight from YouTube.
 - **Server** (`apps/native/server`): written in Rust, so it starts at once and takes little memory.
   It listens on `127.0.0.1` only, so nothing else on your network can reach it. It keeps your
   library in SQLite and serves the UI. The Windows, Mac and Android apps have it built in; for the
