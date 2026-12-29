@@ -443,7 +443,7 @@ export class Output extends EventTarget {
     live.follow({ seconds, playing: !stopped });
     // From then on it plays the song by itself, with its singer wherever they are not taken out yet.
     const heard = live.has(seconds) && (karaoke.heard || (on && live.covers(seconds)));
-    // Karaoke moves on to the next song, but stays for the end of this one.
+    // Karaoke goes off with the next song, but not for the end of this one.
     if (deck !== this.fading?.deck)
       this.tellPlayer({ type: "singer", level: on ? getKaraoke().singer : 1 });
     if (stopped || !heard) this.tellPlayer({ type: "pause" });

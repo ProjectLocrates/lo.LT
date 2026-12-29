@@ -109,15 +109,14 @@ function KaraokeControl({ track }: { track: Track | null }) {
 /** What the microphone's tooltip says: a few words, and a line that explains them. */
 function tipOf(state: KaraokeState, on: boolean) {
   const { failed, starting, singer } = state;
-  if (!on) return ["Karaoke", "Play songs without the singer."];
+  if (!on) return ["Karaoke", "Play this song without the singer."];
   if (failed) return ["Couldn't remove the vocals", failed];
   if (starting) return ["Removing vocals", leaving(state)];
   return ["Karaoke on", `Singer volume: ${loudness(singer)}`];
 }
 
 /** When the singer leaves. A computer slower than the song needs a head start on it. */
-function leaving({ waiting, leavesAt }: KaraokeState): string {
-  if (waiting) return "Finishing the last song first, so it's ready next time.";
+function leaving({ leavesAt }: KaraokeState): string {
   if (leavesAt === undefined) return "The singer fades out in a moment.";
   return leavesAt === null
     ? "This song ends before that's done. Next time it plays without the singer."
