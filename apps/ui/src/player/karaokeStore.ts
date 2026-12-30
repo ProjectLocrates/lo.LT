@@ -19,7 +19,6 @@ import {
 } from "../api";
 import { karaokeEngine, karaokeUnsupported, Live, type Spot } from "../karaoke/live";
 import type { Engine } from "../karaoke/worker";
-import { lightKaraoke } from "../platform";
 
 // Karaoke's setup, the song it is on for, and how loud its singer is, shared by the player bar,
 // Settings › Karaoke and the sound engine. Karaoke is turned on for one song at a time and goes off
@@ -34,6 +33,10 @@ const READY_MS = 20_000;
 const MOMENT_S = 10;
 const SINGER_KEY = "looptone.karaoke.singer";
 const VOICES_KEY = "looptone.karaoke.voices";
+const REMOVER_KEY = "looptone.karaoke.remover";
+
+/** What takes all vocals out: the model that does it best, or the light one. */
+export type Remover = Exclude<KaraokeVoices, "lead">;
 
 export type KaraokeState = {
   /** The song karaoke is on for, or null when it is off. Never stored: a reload turns it off. */
@@ -44,8 +47,10 @@ export type KaraokeState = {
   unsupported: string | null;
   /** What takes singers out here, or null while the browser isn't asked yet. */
   engine: Engine | null;
-  /** The voices to take out, once their model is here. */
+  /** The voices to take out, once their model is here: `remover`, or the lead singer's alone. */
   voices: KaraokeVoices;
+  /** What takes all vocals out, once it is here. */
+  remover: Remover;
   /** How loud the singer is, from 0 for not at all to 1 for as in the song. */
   singer: number;
   /** The singer is being taken out for the first time, so the song still plays as it is. */
@@ -59,22 +64,19 @@ export type KaraokeState = {
   failed: string | null;
 };
 
-function loadVoices(): KaraokeVoices {
-  if (lightKaraoke) return "light";
-  return localStorage.getItem(VOICES_KEY) === "lead" ? "lead" : "all";
-}
-
 function loadSinger(): number {
   const level = Number(localStorage.getItem(SINGER_KEY));
   return level >= 0 && level <= 1 ? level : 0;
 }
 
+const remover: Remover = localStorage.getItem(REMOVER_KEY) === "light" ? "light" : "all";
 let state: KaraokeState = {
   on: null,
   setup: null,
   unsupported: null,
   engine: null,
-  voices: loadVoices(),
+  voices: localStorage.getItem(VOICES_KEY) === "lead" ? "lead" : remover,
+  remover,
   singer: loadSinger(),
   starting: false,
   leavesAt: undefined,
@@ -153,11 +155,16 @@ function leaving(own: Live): Pick<KaraokeState, "starting" | "leavesAt"> {
   };
 }
 
+/** The voices karaoke takes out now: others than asked for until the model for those is here. */
+export const voicesNow = ({ setup, voices, remover } = state): KaraokeVoices | null =>
+  karaokeVoices(setup, voices, remover);
+
 /** Start or go on taking the singer out, when that is needed and possible now. */
 function run(): void {
-  const { engine } = state;
-  const voices = karaokeVoices(state.setup, state.voices);
-  if (!song?.saved || !voices || !engine || state.unsupported) return;
+  const voices = voicesNow();
+  if (!song?.saved || !voices || !state.engine || state.unsupported) return;
+  // The light model is quick enough on any processor.
+  const engine = voices === "light" ? "processor" : state.engine;
   const on = state.on === song.track.id;
   const saved = song.saved.has(voices);
   if (live && live.voices !== voices) {
@@ -245,8 +252,7 @@ export function endKaraoke(now: TrackId | undefined): void {
 
 /** Get ready to turn karaoke on for this song, so that it starts at once. */
 export function readyKaraoke(track: Track): void {
-  if (state.on === track.id || !karaokeVoices(state.setup, state.voices) || state.unsupported)
-    return;
+  if (state.on === track.id || !voicesNow() || state.unsupported) return;
   choose(track);
   run();
   window.clearTimeout(readyTimer);
@@ -271,11 +277,26 @@ function keep(key: string, value: string, change: Partial<KaraokeState>): void {
 /** Set how loud the singer is. */
 export const setSinger = (singer: number): void => keep(SINGER_KEY, String(singer), { singer });
 
-/** Choose the voices to take out. Their model is downloaded first if it isn't here. */
-export function setKaraokeVoices(voices: KaraokeVoices): void {
-  keep(VOICES_KEY, voices, { voices });
+/** Download a model that was asked for, if it isn't here. */
+function need(voices: KaraokeVoices): void {
   const model = state.setup?.[voices].model.state;
   if (model === "missing" || model === "failed") downloadKaraokeModel(voices);
+}
+
+/** Take out only the lead singer, or all vocals. */
+export function setBackingVocals(kept: boolean): void {
+  const voices = kept ? "lead" : state.remover;
+  keep(VOICES_KEY, kept ? "lead" : "all", { voices });
+  need(voices);
+}
+
+const keepRemover = (remover: Remover) =>
+  keep(REMOVER_KEY, remover, { remover, voices: state.voices === "lead" ? "lead" : remover });
+
+/** Choose what takes all vocals out. The one used so far goes on until this one is here. */
+export function setKaraokeRemover(remover: Remover): void {
+  keepRemover(remover);
+  need(remover);
 }
 
 /** Start downloading a model. The setup follows its progress. */
@@ -285,11 +306,14 @@ export function downloadKaraokeModel(voices: KaraokeVoices): void {
 
 /** Delete a model and every instrumental made with it, or stop its download. */
 export function removeKaraoke(voices: KaraokeVoices): void {
-  const now = karaokeVoices(state.setup, state.voices);
+  const now = voicesNow();
   if (now === null || now === voices) {
     setKaraokeOn(null);
     drop();
-  } else if (song?.saved) song.saved = new Set([now].filter((v) => song?.saved?.has(v)));
+  } else if (song?.saved) song.saved = new Set([...song.saved].filter((v) => v !== voices));
+  // The other one is the choice from now on.
+  const other = voices === "light" ? "all" : "light";
+  if (voices === state.remover && state.setup?.[other].model.state === "ready") keepRemover(other);
   if (finishing?.voices === voices) endFinishing();
   deleteKaraokeModel(voices).then(hearSetup, refreshSetup);
 }
@@ -324,7 +348,7 @@ export const liveKaraoke = (id: TrackId): Live | null => (live?.track.id === id 
  */
 export function instrumentalOf(id: TrackId): KaraokeVoices | null {
   if (state.on !== id || state.singer !== 0 || live || song?.track.id !== id) return null;
-  const voices = karaokeVoices(state.setup, state.voices);
+  const voices = voicesNow();
   return voices && song.saved?.has(voices) ? voices : null;
 }
 

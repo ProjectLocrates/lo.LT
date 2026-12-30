@@ -118,6 +118,72 @@ body:has(.karaoke-more[aria-expanded="true"]) .tooltip {
   overflow-wrap: anywhere;
 }
 
+/* Settings › Karaoke: the models that remove vocals. */
+.settings-row.karaoke-removers {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.karaoke-removers .hint {
+  margin: 0;
+}
+
+.karaoke-removers fieldset {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The button goes below the words where there is no room beside them. */
+.karaoke-model {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 16px;
+}
+
+.karaoke-removers .karaoke-model {
+  margin: 0 -10px;
+  padding: 10px;
+  border-radius: 8px;
+}
+
+.karaoke-removers .karaoke-model:hover {
+  background: var(--surface);
+}
+
+.karaoke-model > .track-text,
+.karaoke-use {
+  flex: 1 1 180px;
+}
+
+.karaoke-use {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 40px;
+  text-align: left;
+}
+
+.karaoke-dot {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 2px solid var(--outline);
+  border-radius: 50%;
+}
+
+.karaoke-use[aria-pressed="true"] .karaoke-dot {
+  border: 6px solid var(--pink);
+}
+
 .karaoke-buttons {
   display: flex;
   flex-wrap: wrap;

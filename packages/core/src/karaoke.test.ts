@@ -21,8 +21,8 @@ test("karaoke takes out the voices asked for once their model is here, and until
   expect(karaokeVoices(setup("missing", "ready"), "all")).toBe("lead");
 });
 
-test("the light model and the others never stand in for each other", () => {
-  expect(karaokeVoices(setup("ready", "ready"), "light")).toBeNull();
-  expect(karaokeVoices(setup("missing", "missing", "ready"), "all")).toBeNull();
-  expect(karaokeVoices(setup("ready", "ready", "ready"), "light")).toBe("light");
+test("until the lead singer's model is here, the chosen model for all vocals is used", () => {
+  expect(karaokeVoices(setup("ready", "downloading", "ready"), "lead", "light")).toBe("light");
+  expect(karaokeVoices(setup("ready", "downloading", "downloading"), "lead", "light")).toBe("all");
+  expect(karaokeVoices(setup("missing", "missing", "ready"), "all")).toBe("light");
 });

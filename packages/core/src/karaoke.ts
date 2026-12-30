@@ -6,7 +6,7 @@ import type { Track, TrackId } from "./types";
 
 /**
  * The voices karaoke takes out: all of them, or the lead singer's, which keeps the backing vocals.
- * `light` takes out all of them too, less cleanly, with a model small enough for a phone's processor.
+ * `light` takes out all of them too, less cleanly, with a model small enough for a slow processor.
  */
 export const KARAOKE_VOICES = ["all", "lead", "light"] as const;
 export type KaraokeVoices = (typeof KARAOKE_VOICES)[number];
@@ -49,14 +49,13 @@ export type KaraokeMade = {
 export type KaraokeSongs = Record<string, KaraokeVoices[]>;
 
 /**
- * What karaoke takes out when `wanted` was asked for: the other voices when only their model is
- * here. The light model never stands in for the others, nor they for it: they need a faster device.
+ * What karaoke takes out when `wanted` was asked for, the most wanted first: the first whose model
+ * is here, or any other that is.
  */
 export function karaokeVoices(
   setup: KaraokeSetup | null,
-  wanted: KaraokeVoices,
+  ...wanted: KaraokeVoices[]
 ): KaraokeVoices | null {
   const ready = (voices: KaraokeVoices) => setup?.[voices].model.state === "ready";
-  if (ready(wanted)) return wanted;
-  return wanted === "light" ? null : ((["all", "lead"] as const).find(ready) ?? null);
+  return [...wanted, ...KARAOKE_VOICES].find(ready) ?? null;
 }

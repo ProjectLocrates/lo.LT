@@ -1,17 +1,18 @@
-import { KARAOKE_MODELS, karaokeVoices, type Track } from "@looptone/core";
+import { KARAOKE_MODELS, type Track } from "@looptone/core";
 import { useEffect } from "react";
 import { formatTime } from "../format";
-import { inAndroidApp, lightKaraoke } from "../platform";
+import { inAndroidApp } from "../platform";
 import {
   downloadKaraokeModel,
   type KaraokeState,
   readyKaraoke,
   refreshSetup,
   removeKaraoke,
+  setBackingVocals,
   setKaraokeOn,
-  setKaraokeVoices,
   setSinger,
   useKaraoke,
+  voicesNow,
 } from "../player/karaokeStore";
 import { ChevronDownIcon, KaraokeIcon } from "./Icons";
 import { Menu } from "./Menu";
@@ -35,7 +36,7 @@ function KaraokeControl({ track }: { track: Track | null }) {
   const karaoke = useKaraoke();
   const { setup } = karaoke;
 
-  if (karaokeVoices(setup, karaoke.voices) && !karaoke.unsupported) {
+  if (voicesNow(karaoke) && !karaoke.unsupported) {
     const on = track !== null && karaoke.on === track.id;
     const [head, text] = tipOf(karaoke, on);
     return (
@@ -86,7 +87,7 @@ function KaraokeControl({ track }: { track: Track | null }) {
     );
   }
 
-  const model = setup?.[FIRST].model;
+  const model = setup?.[karaoke.remover].model;
   return (
     <Menu
       label={model?.state === "downloading" ? "Karaoke, setting up" : "Karaoke, not set up"}
@@ -125,9 +126,6 @@ function leaving({ leavesAt }: KaraokeState): string {
 
 const loudness = (singer: number) => (singer === 0 ? "Silent" : `${Math.round(singer * 100)}%`);
 
-/** The voices whose model sets karaoke up. */
-const FIRST = lightKaraoke ? "light" : "all";
-
 /** The arrow's popover: how loud the singer is and which voices go, kept for every song. */
 function Options({ state, on }: { state: KaraokeState; on: boolean }) {
   const { singer, failed, starting } = state;
@@ -152,21 +150,21 @@ function Options({ state, on }: { state: KaraokeState; on: boolean }) {
         />
         {on && starting && <span className="hint">{leaving(state)}</span>}
       </label>
-      {!lightKaraoke && <BackingVocals state={state} />}
+      <BackingVocals state={state} />
     </div>
   );
 }
 
 /** Taking out only the lead singer. A model of its own does that, downloaded when first asked for. */
-function BackingVocals({ state: { setup, voices } }: { state: KaraokeState }) {
-  const model = setup?.[voices].model;
+function BackingVocals({ state }: { state: KaraokeState }) {
+  const model = state.setup?.lead.model;
   const coming = model?.state === "downloading";
-  const kept = (coming ? voices : karaokeVoices(setup, voices)) === "lead";
+  const kept = (coming ? state.voices : voicesNow(state)) === "lead";
   const line = coming
     ? `Downloading… ${model.percent}%`
     : model?.state === "failed"
       ? `Couldn't download it. ${model.reason}`
-      : setup?.lead.model.state === "ready"
+      : model?.state === "ready"
         ? "Takes out the lead singer only"
         : `Takes out the lead singer only. Needs a ${KARAOKE_MODELS.lead.mb} MB download, once.`;
   return (
@@ -175,7 +173,7 @@ function BackingVocals({ state: { setup, voices } }: { state: KaraokeState }) {
       role="menuitemcheckbox"
       aria-checked={kept}
       className="autoplay-toggle karaoke-backing"
-      onClick={() => setKaraokeVoices(kept ? "all" : "lead")}
+      onClick={() => setBackingVocals(!kept)}
     >
       <span className="track-text">
         <span>Keep backing vocals</span>
@@ -198,9 +196,9 @@ function SetUp({
 }) {
   // The download may have finished elsewhere: ask again on each open.
   useEffect(refreshSetup, []);
-  const { unsupported, engine } = state;
-  const setup = state.setup?.[FIRST];
-  const { mb } = KARAOKE_MODELS[FIRST];
+  const { unsupported, engine, remover } = state;
+  const setup = state.setup?.[remover];
+  const { mb } = KARAOKE_MODELS[remover];
 
   const item = (label: string, run: () => void, primary = false) => (
     <button
@@ -227,7 +225,7 @@ function SetUp({
     actions = (
       <>
         {item("Cancel download", () => {
-          removeKaraoke(FIRST);
+          removeKaraoke(remover);
           close();
         })}
         {item("Close", close)}
@@ -240,7 +238,7 @@ function SetUp({
     ) : (
       <p className="hint">
         Plays songs without the singer. Setting it up downloads a {mb} MB vocal remover, once.
-        {!lightKaraoke &&
+        {remover === "all" &&
           (engine === "processor"
             ? " There's no graphics card to use here, so it runs on the processor, which is slower."
             : " It runs on this computer's graphics card.")}
@@ -251,7 +249,7 @@ function SetUp({
         {item(
           failed ? "Try again" : `Set up · ${mb} MB`,
           () => {
-            downloadKaraokeModel(FIRST);
+            downloadKaraokeModel(remover);
             // Karaoke starts as soon as the vocal remover is here.
             if (track) setKaraokeOn(track);
             close();

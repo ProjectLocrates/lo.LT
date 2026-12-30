@@ -4,7 +4,6 @@
 import { KARAOKE_SAMPLE_RATE, type KaraokeVoices, type Track } from "@looptone/core";
 import type { Stretch } from "@looptone/core/mdx";
 import { karaokeModelUrl, streamUrl } from "../api";
-import { lightKaraoke } from "../platform";
 import { OPUS_CONFIG } from "./ogg";
 import { readSong } from "./song";
 import type { Engine, FromWorker, ToWorker } from "./worker";
@@ -12,12 +11,8 @@ import type { Engine, FromWorker, ToWorker } from "./worker";
 type Adapter = { info?: { isFallbackAdapter?: boolean } };
 type Gpu = { requestAdapter(): Promise<Adapter | null> };
 
-/**
- * The graphics card, or the processor where the browser can't use one. The light model always runs
- * on the processor: it is quick there, and a phone's graphics chip fails on such models.
- */
+/** The graphics card, or the processor where the browser can't use one. */
 export async function karaokeEngine(): Promise<Engine> {
-  if (lightKaraoke) return "processor";
   const gpu = (navigator as Navigator & { gpu?: Gpu }).gpu;
   const adapter = await gpu?.requestAdapter().catch(() => null);
   // A fallback adapter is a graphics card played by the processor: slower than using it directly.
@@ -42,27 +37,29 @@ const COVER_S = 0.5;
 /** The model leaves the graphics card and the memory after this long without a song. */
 const IDLE_MS = 5 * 60 * 1000;
 
-let worker: Worker | null = null;
+/** A worker keeps to the engine of its first song, so another engine needs another worker. */
+let worker: { readonly engine: Engine; readonly port: Worker } | null = null;
 let idle = 0;
 let lastId = 0;
 let listening: Live | null = null;
 
-function workerOf(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-  worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
+function startWorker(engine: Engine): void {
+  if (worker?.engine === engine) return;
+  endWorker();
+  const port = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  port.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
     if (listening?.id === data.id) listening.hear(data);
   });
-  return worker;
+  worker = { engine, port };
 }
 
 function endWorker(): void {
-  worker?.terminate();
+  worker?.port.terminate();
   worker = null;
 }
 
 const tell = (message: ToWorker, moved: Transferable[] = []) =>
-  workerOf().postMessage(message, moved);
+  worker?.port.postMessage(message, moved);
 
 /** Where a song is being heard. */
 export type Spot = { seconds: number; playing: boolean };
@@ -112,6 +109,7 @@ export class Live {
     window.clearTimeout(idle);
     const { id } = this;
     const model = karaokeModelUrl(voices);
+    startWorker(engine);
     tell({ type: "open", id, voices, model, engine, player: port2, save }, [port2]);
     if (seconds > MAX_SECONDS) {
       queueMicrotask(() => listener.onFailed("This song is too long for karaoke."));
@@ -137,7 +135,6 @@ export class Live {
       this.listener.onChange();
     } else if (message.type === "done") this.listener.onFile(message.file);
     else {
-      // A worker keeps to its engine, so another engine needs another worker.
       if (message.engine) endWorker();
       this.listener.onFailed(message.reason, message.engine);
     }
