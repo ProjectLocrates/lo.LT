@@ -7,6 +7,7 @@ import {
 import { useEffect, useState } from "react";
 import { getKaraokeMade } from "../api";
 import { artistNames, formatBytes } from "../format";
+import { inAndroidApp } from "../platform";
 import {
   clearKaraokeSongs,
   downloadKaraokeModel,
@@ -35,7 +36,8 @@ export function KaraokeSettings() {
           Vocal remover
         </h3>
         {problem && <p className="hint">{problem}</p>}
-        {setup && (
+        {setup && inAndroidApp && <Model voices="light" />}
+        {setup && !inAndroidApp && (
           <fieldset aria-labelledby="karaoke-remover-title">
             {REMOVERS.map((r) => (
               <Model
@@ -47,7 +49,7 @@ export function KaraokeSettings() {
           </fieldset>
         )}
       </section>
-      {setup && (
+      {setup && !inAndroidApp && (
         <div className="settings-row">
           <Model voices="lead" />
         </div>
@@ -69,7 +71,7 @@ const MODELS: Record<KaraokeVoices, { name: string; long: string; use: string }>
   light: {
     name: "Light",
     long: "light vocal remover",
-    use: "For slower computers. You may still hear the singer faintly",
+    use: `${inAndroidApp ? "" : "For slower computers. "}You may still hear the singer faintly`,
   },
   lead: {
     name: "Lead singer remover",
@@ -122,7 +124,7 @@ function Model({
   const canDownload = !unsupported && (model?.state === "missing" || model?.state === "failed");
   const text = (
     <span className="track-text">
-      <span className="sound-label">{name}</span>
+      {!inAndroidApp && <span className="sound-label">{name}</span>}
       <span className="hint karaoke-status">{line}</span>
     </span>
   );
@@ -216,7 +218,7 @@ function MadeSongs() {
           Songs without vocals
         </h3>
         <p className="hint">
-          Songs you've turned karaoke on for. Each is saved on this computer so it plays without the
+          Songs you've turned karaoke on for. Each is saved on this device so it plays without the
           singer straight away next time. Clearing a song frees its space; it's made again the next
           time you turn karaoke on for it.
         </p>
@@ -289,7 +291,7 @@ function MadeSongs() {
                 </span>
                 <span className="track-artist ellipsis">
                   {m.voices === "lead" && "With backing vocals · "}
-                  {m.voices === "light" && "Light vocal remover · "}
+                  {m.voices === "light" && !inAndroidApp && "Light vocal remover · "}
                   {m.track ? artistNames(m.track) : m.id}
                 </span>
               </span>

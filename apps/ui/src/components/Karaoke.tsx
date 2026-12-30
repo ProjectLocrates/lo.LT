@@ -28,11 +28,6 @@ import "./karaoke.css";
  * that says what karaoke is and sets it up: nothing is downloaded before the owner asks.
  */
 export function KaraokeButton({ track }: { track: Track | null }) {
-  if (inAndroidApp) return null;
-  return <KaraokeControl track={track} />;
-}
-
-function KaraokeControl({ track }: { track: Track | null }) {
   const karaoke = useKaraoke();
   const { setup } = karaoke;
 
@@ -150,7 +145,7 @@ function Options({ state, on }: { state: KaraokeState; on: boolean }) {
         />
         {on && starting && <span className="hint">{leaving(state)}</span>}
       </label>
-      <BackingVocals state={state} />
+      {!inAndroidApp && <BackingVocals state={state} />}
     </div>
   );
 }

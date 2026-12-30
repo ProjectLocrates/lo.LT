@@ -19,6 +19,7 @@ import {
 } from "../api";
 import { karaokeEngine, karaokeUnsupported, Live, type Spot } from "../karaoke/live";
 import type { Engine } from "../karaoke/worker";
+import { inAndroidApp } from "../platform";
 
 // Karaoke's setup, the song it is on for, and how loud its singer is, shared by the player bar,
 // Settings › Karaoke and the sound engine. Karaoke is turned on for one song at a time and goes off
@@ -69,7 +70,8 @@ function loadSinger(): number {
   return level >= 0 && level <= 1 ? level : 0;
 }
 
-const remover: Remover = localStorage.getItem(REMOVER_KEY) === "light" ? "light" : "all";
+const remover: Remover =
+  inAndroidApp || localStorage.getItem(REMOVER_KEY) === "light" ? "light" : "all";
 let state: KaraokeState = {
   on: null,
   setup: null,

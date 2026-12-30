@@ -183,6 +183,8 @@ function hear(to: Job, sound: Stretch, whole: boolean): void {
 
 /** A guess at how long a chunk takes where that is quick, until one is made. */
 const FIRST_PACE_MS = 700;
+/** The same for the light model on one core, as in Android's webview, which gives a page no more. */
+const ONE_CORE_PACE_MS = 4000;
 /** Plans count on chunks that take this much longer than the last ones did. */
 const CARE = 1.15;
 /** How long a chunk takes, in ms, or null while that isn't known. Kept between songs. */
@@ -195,7 +197,8 @@ const breathe = () => new Promise((resolve) => setTimeout(resolve));
 async function work(own: Job, model: string): Promise<void> {
   const { separation, engine, slow } = own;
   const session = await sessionOf(model, engine);
-  if (!slow) pace ??= FIRST_PACE_MS;
+  const first = engine === "processor" && threads() === 1 ? ONE_CORE_PACE_MS : FIRST_PACE_MS;
+  if (!slow) pace ??= first;
   let ahead: { chunk: number; drawn: Float32Array } | null = null;
   let planned: number | null | undefined;
 
