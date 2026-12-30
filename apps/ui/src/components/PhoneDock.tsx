@@ -11,18 +11,12 @@ import {
   PauseIcon,
   PlayIcon,
   SearchIcon,
+  SettingsIcon,
   StatsIcon,
 } from "./Icons";
 
 /** Screens the Library tab leads to: it stays lit on each. */
-const IN_LIBRARY = new Set<Route["name"]>([
-  "library",
-  "liked",
-  "downloaded",
-  "local",
-  "playlist",
-  "settings",
-]);
+const IN_LIBRARY = new Set<Route["name"]>(["library", "liked", "downloaded", "local", "playlist"]);
 
 type Props = {
   player: Player;
@@ -32,11 +26,11 @@ type Props = {
 };
 
 /**
- * At phone width, in place of the sidebar and the player bar: the song playing, docked above four
+ * At phone width, in place of the sidebar and the player bar: the song playing, docked above five
  * tabs at the bottom, inside thumb reach. Hidden on wider screens by CSS.
  */
 export function PhoneDock({ player, route, onNavigate, onOpenNowPlaying }: Props) {
-  const tab = (name: "home" | "search" | "library" | "stats") =>
+  const tab = (name: "home" | "search" | "library" | "stats" | "settings") =>
     (name === "library" ? IN_LIBRARY.has(route.name) : route.name === name) ? "page" : undefined;
   return (
     <div className="dock">
@@ -77,6 +71,15 @@ export function PhoneDock({ player, route, onNavigate, onOpenNowPlaying }: Props
         >
           <StatsIcon />
           Stats
+        </button>
+        <button
+          type="button"
+          className="dock-tab"
+          aria-current={tab("settings")}
+          onClick={() => onNavigate({ name: "settings" })}
+        >
+          <SettingsIcon />
+          Settings
         </button>
       </nav>
     </div>

@@ -10,7 +10,6 @@ import {
   PauseIcon,
   PlayIcon,
   PlusIcon,
-  SettingsIcon,
   SortIcon,
 } from "../components/Icons";
 import { LikedCover, PlaylistCover } from "../components/PlaylistCover";
@@ -136,14 +135,6 @@ export function LibraryScreen({ player, notify }: Props) {
             Local files
           </button>
         )}
-        <button
-          type="button"
-          className="chip-btn"
-          onClick={() => navigation.open({ name: "settings" })}
-        >
-          <SettingsIcon />
-          Settings
-        </button>
       </nav>
 
       <div className="library-tools">
