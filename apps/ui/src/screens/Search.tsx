@@ -27,6 +27,7 @@ import type { Route } from "../route";
 import { useSearchResults } from "../useSearchResults";
 import { enterAction, SONGS_SHOWN } from "./enter";
 import { ImportCard } from "./ImportCard";
+import { SpotifyImport } from "./SpotifyImport";
 
 const ARTISTS_SHOWN = 6;
 
@@ -49,8 +50,12 @@ export function SearchScreen(props: Props) {
   const { query, onQuery, focus, nowPlaying, player, onPlay, onNavigate, notify } = props;
   const input = useRef<HTMLInputElement>(null);
   const trimmed = query.trim();
-  const link = parseYoutubeLink(trimmed);
-  const { data: results, fresh, error } = useSearchResults(link ? "" : trimmed);
+  const spotify =
+    /^(?:https?:\/\/(?:open\.spotify\.com|spotify\.link|spotify\.app\.link)\/|spotify:)/i.test(
+      trimmed,
+    );
+  const link = spotify ? null : parseYoutubeLink(trimmed);
+  const { data: results, fresh, error } = useSearchResults(spotify || link ? "" : trimmed);
   const songs = results?.songs.slice(0, SONGS_SHOWN) ?? [];
   const artists = results?.artists.slice(0, ARTISTS_SHOWN) ?? [];
   const topArtist = results?.topArtist ?? null;
@@ -76,7 +81,7 @@ export function SearchScreen(props: Props) {
 
   /** Enter and Shift+Enter. Waits for the results when Enter comes before they arrive. */
   const act = async (shift: boolean) => {
-    if (!trimmed || link?.kind === "refused" || link?.kind === "playlist") return;
+    if (spotify || !trimmed || link?.kind === "refused" || link?.kind === "playlist") return;
     let data: SearchResults;
     let artist: Artist | null = null;
     try {
@@ -125,7 +130,7 @@ export function SearchScreen(props: Props) {
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="go"
-          placeholder="What do you want to play? Or paste a YouTube link"
+          placeholder="Search music or paste a YouTube or Spotify link"
           aria-keyshortcuts="Control+K"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
@@ -146,10 +151,16 @@ export function SearchScreen(props: Props) {
         )}
       </div>
 
-      {!trimmed ? (
-        <p className="muted">
-          Find a song<span className="enter-hint">, then press Enter to play it</span>.
-        </p>
+      {spotify ? (
+        <SpotifyImport key={trimmed} url={trimmed} />
+      ) : !trimmed ? (
+        <>
+          {" "}
+          <SpotifyImport url="" />
+          <p className="muted">
+            Find a song<span className="enter-hint">, then press Enter to play it</span>.
+          </p>
+        </>
       ) : link?.kind === "playlist" ? (
         <ImportCard
           listId={link.listId}

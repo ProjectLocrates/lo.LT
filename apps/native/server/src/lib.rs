@@ -25,6 +25,8 @@ mod rank;
 mod recommend;
 mod reveal;
 mod song_order;
+#[cfg(windows)]
+mod spotify;
 mod stats;
 mod streams;
 mod taste;

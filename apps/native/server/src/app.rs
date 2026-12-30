@@ -182,6 +182,8 @@ pub fn router(app: Shared, ui: PathBuf, token: Option<String>) -> Router {
         .route("/tools/yt-dlp", get(yt_dlp_status))
         .route("/tools/yt-dlp/update", post(update_yt_dlp))
         .route("/about", get(about));
+    #[cfg(windows)]
+    let api = api.route("/spotify/transfer", post(crate::spotify::transfer));
     let router = Router::new()
         .nest("/api", api)
         .route("/stream/{id}", get(stream))

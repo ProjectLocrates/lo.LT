@@ -69,7 +69,7 @@ export type Library = {
   playlistsWith: (id: TrackId) => readonly PlaylistSummary[];
   loadPlaylist: (id: PlaylistId) => Promise<PlaylistLoad>;
   /** Make a playlist; the server names it. Null when it could not be made. */
-  createPlaylist: (tracks?: readonly Track[]) => Promise<Playlist | null>;
+  createPlaylist: (tracks?: readonly Track[], name?: string) => Promise<Playlist | null>;
   /** Save a YouTube playlist as a new playlist. Null when it could not be saved. */
   importPlaylist: (request: ImportRequest) => Promise<Playlist | null>;
   renamePlaylist: (id: PlaylistId, name: string) => void;
@@ -249,8 +249,10 @@ function useLibraryStore(notify: Notify): Library {
   );
 
   const createPlaylist = useCallback(
-    async (tracks: readonly Track[] = []): Promise<Playlist | null> => {
-      const r = await writes.run(NEW_PLAYLIST, () => postPlaylist({ tracks: [...tracks] }));
+    async (tracks: readonly Track[] = [], name?: string): Promise<Playlist | null> => {
+      const r = await writes.run(NEW_PLAYLIST, () =>
+        postPlaylist({ ...(name ? { name } : {}), tracks: [...tracks] }),
+      );
       if (r.ok) dispatch({ type: "playlist", playlist: r.value });
       else notify(`Couldn't make a new playlist. ${OFFLINE}`, "error");
       return r.ok ? r.value : null;
