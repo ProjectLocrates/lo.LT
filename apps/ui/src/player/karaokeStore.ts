@@ -1,4 +1,5 @@
 import {
+  KARAOKE_VOICES,
   type KaraokeMade,
   type KaraokeSetup,
   type KaraokeVoices,
@@ -18,6 +19,7 @@ import {
 } from "../api";
 import { karaokeEngine, karaokeUnsupported, Live, type Spot } from "../karaoke/live";
 import type { Engine } from "../karaoke/worker";
+import { lightKaraoke } from "../platform";
 
 // Karaoke's setup, the song it is on for, and how loud its singer is, shared by the player bar,
 // Settings › Karaoke and the sound engine. Karaoke is turned on for one song at a time and goes off
@@ -57,6 +59,11 @@ export type KaraokeState = {
   failed: string | null;
 };
 
+function loadVoices(): KaraokeVoices {
+  if (lightKaraoke) return "light";
+  return localStorage.getItem(VOICES_KEY) === "lead" ? "lead" : "all";
+}
+
 function loadSinger(): number {
   const level = Number(localStorage.getItem(SINGER_KEY));
   return level >= 0 && level <= 1 ? level : 0;
@@ -67,7 +74,7 @@ let state: KaraokeState = {
   setup: null,
   unsupported: null,
   engine: null,
-  voices: localStorage.getItem(VOICES_KEY) === "lead" ? "lead" : "all",
+  voices: loadVoices(),
   singer: loadSinger(),
   starting: false,
   leavesAt: undefined,
@@ -95,7 +102,7 @@ function set(change: Partial<KaraokeState>): void {
 function schedule(): void {
   window.clearTimeout(pollTimer);
   const { setup } = state;
-  if (![setup?.all, setup?.lead].some((part) => part?.model.state === "downloading")) return;
+  if (!KARAOKE_VOICES.some((voices) => setup?.[voices].model.state === "downloading")) return;
   pollTimer = window.setTimeout(refreshSetup, POLL_MS);
 }
 

@@ -20,6 +20,16 @@ export const inAndroidApp = inApp && /Android/i.test(navigator.userAgent);
 /** Inside the desktop app, where the mini player is a window of its own that the app opens. */
 export const inDesktopApp = inApp && !inAndroidApp;
 
+const LIGHT_KEY = "looptone.karaoke.light";
+if (new URLSearchParams(window.location.search).get("karaoke") === "light")
+  sessionStorage.setItem(LIGHT_KEY, "1");
+
+/**
+ * Karaoke uses the light model, made for phones. No app does yet: open any page with `?karaoke=light`
+ * to try it, and that browser tab keeps to it.
+ */
+export const lightKaraoke = sessionStorage.getItem(LIGHT_KEY) !== null;
+
 /** The newer Looptone the desktop app installs when it closes, or null when there is none. */
 export async function readyUpdate(): Promise<string | null> {
   if (!inDesktopApp) return null;

@@ -2,7 +2,9 @@
 // plays. The page reads the song's sound here (a worker can't decode audio), karaoke's worker takes
 // the singer out, and the audio worklet plays what the worker makes (player.worklet.ts).
 import { KARAOKE_SAMPLE_RATE, type KaraokeVoices, type Track } from "@looptone/core";
+import type { Stretch } from "@looptone/core/mdx";
 import { karaokeModelUrl, streamUrl } from "../api";
+import { lightKaraoke } from "../platform";
 import { OPUS_CONFIG } from "./ogg";
 import { readSong } from "./song";
 import type { Engine, FromWorker, ToWorker } from "./worker";
@@ -10,8 +12,12 @@ import type { Engine, FromWorker, ToWorker } from "./worker";
 type Adapter = { info?: { isFallbackAdapter?: boolean } };
 type Gpu = { requestAdapter(): Promise<Adapter | null> };
 
-/** The graphics card, or the processor where the browser can't use one. */
+/**
+ * The graphics card, or the processor where the browser can't use one. The light model always runs
+ * on the processor: it is quick there, and a phone's graphics chip fails on such models.
+ */
 export async function karaokeEngine(): Promise<Engine> {
+  if (lightKaraoke) return "processor";
   const gpu = (navigator as Navigator & { gpu?: Gpu }).gpu;
   const adapter = await gpu?.requestAdapter().catch(() => null);
   // A fallback adapter is a graphics card played by the processor: slower than using it directly.
@@ -111,11 +117,13 @@ export class Live {
       queueMicrotask(() => listener.onFailed("This song is too long for karaoke."));
       return;
     }
-    readSong(streamUrl(track.id), spot.seconds, seconds, this.stop.signal, (sound, whole) => {
+    const hear = (sound: Stretch, whole: boolean) => {
       this.song = [sound.from, sound.from + sound.left.length];
       tell({ type: "sound", id: this.id, sound, whole }, [sound.left.buffer, sound.right.buffer]);
       this.listener.onChange();
-    }).catch((e: unknown) => {
+    };
+    const url = streamUrl(track.id);
+    readSong(url, voices, spot.seconds, seconds, this.stop.signal, hear).catch((e: unknown) => {
       if (!this.stop.signal.aborted) listener.onFailed((e as Error).message);
     });
   }

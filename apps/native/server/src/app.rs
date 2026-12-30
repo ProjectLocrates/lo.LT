@@ -684,7 +684,7 @@ mod tests {
         assert_eq!(s.send(Method::POST, "/api/karaoke/lead/model", &[], "").await.status(), 415);
         assert_eq!(s.ok(Method::DELETE, path, Value::Null).await["all"]["songs"], 0);
         let missing = json!({ "model": { "state": "missing" }, "songs": 0, "bytes": 0 });
-        let missing = json!({ "all": missing, "lead": missing });
+        let missing = json!({ "all": missing, "lead": missing, "light": missing });
         assert_eq!(s.ok(Method::DELETE, "/api/karaoke/songs", Value::Null).await, missing);
         assert_eq!(s.ok(Method::DELETE, "/api/karaoke/all/model", Value::Null).await, missing);
     }

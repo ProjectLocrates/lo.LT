@@ -42,6 +42,7 @@ vi.mock("../api", () => ({
   getKaraokeSetup: async () => setup,
   getKaraokeSongs: async (ids: TrackId[]) => Object.fromEntries(ids.map((id) => [id, []])),
 }));
+vi.mock("../platform", () => ({ lightKaraoke: false }));
 // The store asks for its setup in an effect: here that runs at once, with no React around it.
 vi.mock("react", () => ({
   useEffect: (run: () => void) => run(),
@@ -62,7 +63,8 @@ const settle = () => new Promise((done) => setTimeout(done, 5));
 let store: typeof import("./karaokeStore");
 beforeEach(async () => {
   lives.length = 0;
-  setup = { all: part, lead: { ...part, model: { state: "missing" } } };
+  const missing = { ...part, model: { state: "missing" as const } };
+  setup = { all: part, lead: missing, light: missing };
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("window", { setTimeout, clearTimeout });
   vi.resetModules();

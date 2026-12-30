@@ -335,7 +335,7 @@ pub async fn app() -> Setup {
         youtube: youtube.base.clone(),
         lrclib: "http://no-such-host.invalid".into(),
         latest_yt_dlp: nowhere.clone(),
-        karaoke_models: karaoke::Each { all: model.clone(), lead: model },
+        karaoke_models: karaoke::Each { all: model.clone(), lead: model.clone(), light: model },
         yt_dlp,
         toolbox: None,
         reveal: Box::new(move |path| lock(&shown).push(path.to_owned())),

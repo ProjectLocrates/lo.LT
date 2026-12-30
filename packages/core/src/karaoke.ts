@@ -1,17 +1,21 @@
 // Karaoke: songs played without the singer, or with less of them. The page takes the singer out on
-// the computer's graphics card with an MDX-Net model (mdx.ts) while the song plays, and the server
-// keeps the models and the instrumentals made.
+// the computer's graphics card with a model (mdx.ts) while the song plays, and the server keeps the
+// models and the instrumentals made.
 // Nothing is downloaded until the owner asks for a model.
 import type { Track, TrackId } from "./types";
 
-/** The voices karaoke takes out: all of them, or the lead singer's, which keeps the backing vocals. */
-export const KARAOKE_VOICES = ["all", "lead"] as const;
+/**
+ * The voices karaoke takes out: all of them, or the lead singer's, which keeps the backing vocals.
+ * `light` takes out all of them too, less cleanly, with a model small enough for a phone's processor.
+ */
+export const KARAOKE_VOICES = ["all", "lead", "light"] as const;
 export type KaraokeVoices = (typeof KARAOKE_VOICES)[number];
 
 /** The model for each, and its size. */
 export const KARAOKE_MODELS: Readonly<Record<KaraokeVoices, { mb: number }>> = {
   all: { mb: 56 },
   lead: { mb: 53 },
+  light: { mb: 20 },
 };
 /** The models hear and give back sound at this rate. */
 export const KARAOKE_SAMPLE_RATE = 44_100;
@@ -44,11 +48,15 @@ export type KaraokeMade = {
 /** GET /api/karaoke/songs?ids=…: for each song asked about, the voices it was already made without. */
 export type KaraokeSongs = Record<string, KaraokeVoices[]>;
 
-/** What karaoke takes out when `wanted` was asked for: the other voices when only their model is here. */
+/**
+ * What karaoke takes out when `wanted` was asked for: the other voices when only their model is
+ * here. The light model never stands in for the others, nor they for it: they need a faster device.
+ */
 export function karaokeVoices(
   setup: KaraokeSetup | null,
   wanted: KaraokeVoices,
 ): KaraokeVoices | null {
   const ready = (voices: KaraokeVoices) => setup?.[voices].model.state === "ready";
-  return ready(wanted) ? wanted : (KARAOKE_VOICES.find(ready) ?? null);
+  if (ready(wanted)) return wanted;
+  return wanted === "light" ? null : ((["all", "lead"] as const).find(ready) ?? null);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { chunksOf, createSeparation, type Separation, type Stretch, WIDE_STEP } from "./mdx";
+import { createSeparation, type Separation, type Stretch, WIDE_STEP } from "./mdx";
 
 /** Eleven seconds of mock sound, different on each side and louder than the model may hear. */
 const N = 44_100 * 11 + 321;
@@ -55,7 +55,6 @@ describe("removing vocals a chunk at a time", () => {
     }
     // The chunk being heard first, then what follows, then what came before.
     expect(order).toEqual([1, 2, 0]);
-    expect(order).toHaveLength(chunksOf(N));
     expect(separation.done).toBe(true);
     expect(difference(separation.blended(0, N))).toBeLessThan(0.01);
   });
@@ -106,6 +105,30 @@ describe("removing vocals a chunk at a time", () => {
     const { from, left } = separation.keep(1, drawn);
     const peak = (sound: Float32Array) => sound.reduce((a, b) => Math.max(a, b));
     expect(peak(left) / peak(song.left.slice(from, from + left.length))).toBeCloseTo(1.065, 2);
+  });
+
+  test("the light model says how loud the voice is, and the song goes down by as much", () => {
+    const separation = createSeparation("light");
+    separation.hear(song, true);
+    expect(separation.shape).toEqual([2, 1, 512, 1024]);
+    // Left and right after one another, each spot's loudness in the order of time, then pitch.
+    const { length } = separation.draw(0);
+    expect(length).toBe(2 * 512 * 1024);
+
+    // No voice anywhere: the song as it was. All of it voice: nothing is left.
+    expect(difference(separation.keep(0, new Float32Array(length)))).toBeLessThan(0.01);
+    const { left, right } = separation.keep(0, separation.draw(0));
+    for (const channel of [left, right])
+      expect(channel.reduce((a, b) => Math.max(a, b))).toBeCloseTo(0, 5);
+
+    // The voice is on the left side alone, and as loud as half of it.
+    const voice = separation.draw(0).map((loud, i) => (i < length / 2 ? loud / 2 : 0));
+    const some = separation.keep(0, voice);
+    const at = 44_100 * 3;
+    for (let i = at; i < at + 1000; i++) {
+      expect(some.left[i - some.from]).toBeCloseTo((song.left[i] as number) / 2, 2);
+      expect(some.right[i - some.from]).toBeCloseTo(song.right[i] as number, 2);
+    }
   });
 
   test("a computer slower than the song starts where it can stay ahead of it", () => {

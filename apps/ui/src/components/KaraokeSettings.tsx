@@ -1,7 +1,13 @@
-import { KARAOKE_MODELS, type KaraokeMade, type KaraokeVoices } from "@looptone/core";
+import {
+  KARAOKE_MODELS,
+  KARAOKE_VOICES,
+  type KaraokeMade,
+  type KaraokeVoices,
+} from "@looptone/core";
 import { useEffect, useState } from "react";
 import { getKaraokeMade } from "../api";
 import { artistNames, formatBytes } from "../format";
+import { lightKaraoke } from "../platform";
 import {
   clearKaraokeSongs,
   downloadKaraokeModel,
@@ -19,8 +25,14 @@ const songs = (n: number) => `${n} ${n === 1 ? "song" : "songs"}`;
 export function KaraokeSettings() {
   return (
     <>
-      <VocalRemover voices="all" />
-      <VocalRemover voices="lead" />
+      {lightKaraoke ? (
+        <VocalRemover voices="light" />
+      ) : (
+        <>
+          <VocalRemover voices="all" />
+          <VocalRemover voices="lead" />
+        </>
+      )}
       <MadeSongs />
     </>
   );
@@ -29,6 +41,7 @@ export function KaraokeSettings() {
 const REMOVERS: Record<KaraokeVoices, { name: string; use: string }> = {
   all: { name: "Vocal remover", use: "Karaoke needs it" },
   lead: { name: "Lead singer remover", use: "Karaoke needs it to keep the backing vocals" },
+  light: { name: "Light vocal remover", use: "Karaoke needs it" },
 };
 
 /** A model: download it, follow the download, or remove it with every song made with it. */
@@ -49,7 +62,7 @@ function VocalRemover({ voices }: { voices: KaraokeVoices }) {
         : unsupported
           ? unsupported
           : model?.state === "ready"
-            ? `Ready · ${mb} MB · runs on your ${engine === "processor" ? "processor, as there's no graphics card to use" : "graphics card"}`
+            ? `Ready · ${mb} MB${voices === "light" ? "" : ` · runs on your ${engine === "processor" ? "processor, as there's no graphics card to use" : "graphics card"}`}`
             : `Not downloaded. ${use}: ${mb} MB, once.`;
 
   const button = (label: string, run: () => void) => (
@@ -91,7 +104,7 @@ function VocalRemover({ voices }: { voices: KaraokeVoices }) {
   );
 }
 
-/** A song may be made both ways. */
+/** A song may be made more than one way. */
 const keyOf = ({ id, voices }: KaraokeMade) => `${voices} ${id}`;
 
 /** The songs made without vocals: tick some to clear them, or clear them all. */
@@ -102,8 +115,10 @@ function MadeSongs() {
   const [confirming, setConfirming] = useState(false);
 
   // Asked again whenever the count or size changes: a song made, or some cleared.
-  const count = setup && setup.all.songs + setup.lead.songs;
-  const bytes = setup && setup.all.bytes + setup.lead.bytes;
+  const sum = (part: "songs" | "bytes") =>
+    setup && KARAOKE_VOICES.reduce((n, voices) => n + setup[voices][part], 0);
+  const count = sum("songs");
+  const bytes = sum("bytes");
   // biome-ignore lint/correctness/useExhaustiveDependencies: count and bytes say when to ask again.
   useEffect(() => {
     let live = true;
@@ -213,6 +228,7 @@ function MadeSongs() {
                 </span>
                 <span className="track-artist ellipsis">
                   {m.voices === "lead" && "With backing vocals · "}
+                  {m.voices === "light" && "Light vocal remover · "}
                   {m.track ? artistNames(m.track) : m.id}
                 </span>
               </span>
