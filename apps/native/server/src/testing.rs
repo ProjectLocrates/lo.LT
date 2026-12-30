@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -197,9 +197,12 @@ pub struct Tube {
     pub at_once: Option<usize>,
     /// The address YouTube sees this computer at. It goes into every link.
     pub ip: String,
-    /// Songs refused with this status, and how many more times.
+    /// Songs refused with this status, and how many more times. A look at the last byte isn't.
     refuse: Option<(u16, u32)>,
     links: u32,
+    visitors: u32,
+    /// Serve no song to this many of the first visitors.
+    pub bad_visitors: u32,
 }
 
 /// A stand-in for YouTube. It knows the songs and the pages the test puts in it.
@@ -256,7 +259,8 @@ async fn answer(
     let mut tube = lock(&tube);
     tube.asked.push((what.clone(), body.clone()));
     if what == "visitor_id" {
-        return Json(json!({ "responseContext": { "visitorData": "mock-visitor" } }))
+        tube.visitors += 1;
+        return Json(json!({ "responseContext": { "visitorData": tube.visitors.to_string() } }))
             .into_response();
     }
     if what != "player" {
@@ -274,8 +278,11 @@ async fn answer(
     };
     tube.links += 1;
     let host = headers[header::HOST].to_str().unwrap();
-    let url =
-        format!("http://{host}/media/{id}?expire=99999999999&ip={}&n={}", tube.ip, tube.links);
+    let visitor = headers["x-goog-visitor-id"].to_str().unwrap();
+    let url = format!(
+        "http://{host}/media/{id}?expire=99999999999&ip={}&n={}&visitor={visitor}",
+        tube.ip, tube.links
+    );
     let formats = json!([
         { "itag": 251, "url": url, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 130_000,
           "contentLength": size.to_string(), "loudnessDb": -3.5 },
@@ -289,19 +296,23 @@ async fn answer(
 async fn media(
     State(tube): State<Arc<Mutex<Tube>>>,
     Path(id): Path<String>,
+    Query(link): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
     let mut tube = lock(&tube);
     let range = headers[header::RANGE].to_str().unwrap().to_owned();
     tube.ranges.push(range.clone());
+    if link.get("visitor").is_some_and(|n| n.parse::<u32>().unwrap() <= tube.bad_visitors) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let (from, to) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
     if let Some((status, times)) = &mut tube.refuse {
-        if *times > 0 {
+        if *times > 0 && from != to {
             *times -= 1;
             return StatusCode::from_u16(*status).unwrap().into_response();
         }
     }
     let song = &tube.songs[&id];
-    let (from, to) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
     let from: usize = from.parse().unwrap();
     let end = to.parse().map_or(song.len(), |to: usize| to + 1);
     let limit = tube.at_once.map_or(end, |most| from + most).min(tube.cut_at.unwrap_or(end));

@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::jobs::{lock, Jobs};
 use crate::link::watch_url;
 use crate::types::VideoId;
-use crate::youtube::{unreachable, Format, Youtube};
+use crate::youtube::{unreachable, Format, Offer, Youtube};
 use crate::ytdlp::YtDlp;
 
 /// A song's sound, or its picture alone.
@@ -27,6 +27,8 @@ pub enum StreamKind {
 
 /// Stop using a link this long before it expires, so that a song never starts on a dying one.
 const EXPIRY_MARGIN_MS: i64 = 5 * 60_000;
+/// Visitor ids tried for a song before yt-dlp gets its turn. YouTube refused 11 of 40.
+const MAX_VISITORS: usize = 5;
 /// Songs looked up at once on a guess.
 const MAX_GUESSING: usize = 2;
 /// Guesses kept waiting. The user has moved on from older ones.
@@ -93,11 +95,11 @@ struct Guesses {
 pub struct Streams {
     youtube: Arc<Youtube>,
     yt_dlp: YtDlp,
-    formats: Jobs<VideoId, Arc<Vec<Format>>>,
+    offers: Jobs<VideoId, Arc<Offer>>,
     asking: Jobs<Key, String>,
     links: Mutex<HashMap<Key, String>>,
-    /// The last direct link made for each song.
-    direct: Mutex<HashMap<Key, String>>,
+    /// The last direct link made for each song, and the visitor id it was made for.
+    direct: Mutex<HashMap<Key, (String, String)>>,
     loudness: Mutex<HashMap<VideoId, Option<f64>>>,
     guesses: Mutex<Guesses>,
 }
@@ -107,7 +109,7 @@ impl Streams {
         Arc::new(Streams {
             youtube,
             yt_dlp,
-            formats: Jobs::default(),
+            offers: Jobs::default(),
             asking: Jobs::default(),
             links: Mutex::default(),
             direct: Mutex::default(),
@@ -188,8 +190,8 @@ impl Streams {
         if let Some(known) = lock(&self.loudness).get(id) {
             return *known;
         }
-        match self.formats_of(id).await {
-            Ok(formats) => pick(&formats, StreamKind::Audio)?.loudness_db,
+        match self.offer_of(id).await {
+            Ok(offer) => pick(&offer.formats, StreamKind::Audio)?.loudness_db,
             Err(e) => {
                 eprintln!("loudness {id}: {}", e.message());
                 None
@@ -198,31 +200,46 @@ impl Streams {
     }
 
     /// What YouTube offers of a video. A song's link and its loudness come in one answer.
-    async fn formats_of(&self, id: &VideoId) -> Result<Arc<Vec<Format>>> {
+    async fn offer_of(&self, id: &VideoId) -> Result<Arc<Offer>> {
         let (youtube, song) = (self.youtube.clone(), id.clone());
         let ask = async move { Ok(Arc::new(youtube.formats(&song).await?)) };
-        let formats = self.formats.run(id.clone(), ask).await?;
-        let loudness = pick(&formats, StreamKind::Audio).and_then(|f| f.loudness_db);
+        let offer = self.offers.run(id.clone(), ask).await?;
+        let loudness = pick(&offer.formats, StreamKind::Audio).and_then(|f| f.loudness_db);
         lock(&self.loudness).insert(id.clone(), loudness);
-        Ok(formats)
+        Ok(offer)
+    }
+
+    /// A file with a link YouTube serves to the end, and the visitor id the link was made for. A
+    /// visitor YouTube refuses stays refused, whatever the link, so a new one asks again.
+    async fn whole_file(&self, id: &VideoId, kind: StreamKind) -> Result<(Format, String)> {
+        for _ in 0..MAX_VISITORS {
+            let offer = self.offer_of(id).await?;
+            let format = pick(&offer.formats, kind)
+                .ok_or_else(|| Error::failed("YouTube gave no direct link"))?;
+            if !self.youtube.refuses_end(format).await {
+                return Ok((format.clone(), offer.visitor.clone()));
+            }
+            self.youtube.forget_visitor(&offer.visitor);
+        }
+        Err(Error::failed("YouTube refused its direct links"))
     }
 
     /// A link from YouTube itself. Links are kept until they expire, so being asked again before that
-    /// means YouTube refused the last one. On a new network a new link is all it takes. On the same
-    /// network YouTube would refuse the new one too: this fails, and yt-dlp gets its turn.
+    /// means YouTube refused the last one. On a new network or for a new visitor, a new link is all it
+    /// takes. Otherwise YouTube would refuse the new one too: this fails, and yt-dlp gets its turn.
     async fn direct_link(&self, id: &VideoId, kind: StreamKind) -> Result<String> {
-        let formats = self.formats_of(id).await?;
-        let url = pick(&formats, kind).map(|f| f.url.clone());
-        let url = url.ok_or_else(|| Error::failed("YouTube gave no direct link"))?;
+        let (Format { url, .. }, visitor) = self.whole_file(id, kind).await?;
         let mut made = lock(&self.direct);
         let last = made.remove(&(kind, id.clone()));
-        let refused = |last: &String| {
-            still_good(last, now_ms()) && value_in(last, "ip") == value_in(&url, "ip")
+        let refused = |(last, its_visitor): &(String, String)| {
+            still_good(last, now_ms())
+                && value_in(last, "ip") == value_in(&url, "ip")
+                && *its_visitor == visitor
         };
         if last.as_ref().is_some_and(refused) {
             return Err(Error::failed("YouTube refused its direct link"));
         }
-        made.insert((kind, id.clone()), url.clone());
+        made.insert((kind, id.clone()), (url.clone(), visitor));
         Ok(url)
     }
 
@@ -250,14 +267,11 @@ impl Streams {
         folder: &Path,
         on_percent: impl Fn(u8),
     ) -> Result<String> {
-        let formats = self.formats_of(id).await?;
-        let format = pick(&formats, StreamKind::Audio);
-        let size = format
-            .and_then(|f| f.content_length.as_ref()?.parse().ok())
-            .filter(|size: &u64| *size > 0);
-        let (Some(format), Some(size)) = (format, size) else {
-            return Err(Error::failed("YouTube gave no direct link"));
-        };
+        let (format, _) = self.whole_file(id, StreamKind::Audio).await?;
+        let size = format.content_length.as_ref().and_then(|size| size.parse().ok());
+        let size = size
+            .filter(|size: &u64| *size > 0)
+            .ok_or_else(|| Error::failed("YouTube didn't say how big the song is"))?;
         // Named like a half file of yt-dlp's until it is whole.
         let partial = folder.join(format!("{id}.part"));
         let mut file = File::create(&partial).await?;
@@ -422,6 +436,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_visitor_youtube_refuses_is_swapped_for_one_it_serves() {
+        let (streams, youtube, mut runs) = setup().await;
+        (1..=4).for_each(|n| youtube.put(n, b"sound"));
+        youtube.tube().bad_visitors = 2;
+        let link = |n| {
+            let streams = streams.clone();
+            async move { streams.link(&video(n), StreamKind::Audio).await.unwrap() }
+        };
+        let (one, two, three) = tokio::join!(link(1), link(2), link(3));
+        for link in [&one, &two, &three] {
+            assert!(!link.ends_with("visitor=1") && !link.ends_with("visitor=2"), "{link}");
+        }
+        // The good one is kept.
+        let visitors = || youtube.tube().asked.iter().filter(|(w, _)| w == "visitor_id").count();
+        let before = visitors();
+        link(4).await;
+        assert_eq!(visitors(), before);
+
+        // YouTube turns on it later: the next one gets a link that plays, without yt-dlp.
+        youtube.tube().bad_visitors = before as u32;
+        streams.drop_link(&video(1), StreamKind::Audio, &one);
+        assert!(link(1).await.ends_with(&format!("visitor={}", before + 1)));
+        assert!(runs.try_recv().is_err());
+
+        // Downloads go the same way.
+        youtube.tube().bad_visitors += 1;
+        let folder = TempFolder::new();
+        assert!(streams.save(&video(2), &folder.path(""), |_| ()).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn yt_dlp_gets_its_turn_when_youtube_refuses_every_visitor() {
+        let (streams, youtube, mut runs) = setup().await;
+        youtube.put(1, b"sound");
+        youtube.tube().bad_visitors = u32::MAX;
+        let id = video(1);
+        let backup = async { runs.recv().await.unwrap().end("https://media.test/backup\n") };
+        let (link, ()) = tokio::join!(streams.link(&id, StreamKind::Audio), backup);
+        assert_eq!(link.unwrap(), "https://media.test/backup");
+        assert_eq!(youtube.tube().ranges.len(), MAX_VISITORS);
+    }
+
+    #[tokio::test]
     async fn a_song_nobody_has_a_link_to_says_what_both_said() {
         let (streams, _youtube, mut runs) = setup().await;
         let fails = async { runs.recv().await.unwrap().fail("ERROR: mock reason") };
@@ -473,7 +530,7 @@ mod tests {
             .unwrap();
         assert_eq!(name, "video_00001.webm");
         assert_eq!(std::fs::read(folder.path("songs").join(name)).unwrap(), b"0123456789");
-        assert_eq!(youtube.tube().ranges, ["bytes=0-", "bytes=4-", "bytes=8-"]);
+        assert_eq!(youtube.tube().ranges, ["bytes=9-9", "bytes=0-", "bytes=4-", "bytes=8-"]);
         assert_eq!(*lock(&percents), [40, 80, 100]);
     }
 }
