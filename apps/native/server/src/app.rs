@@ -38,7 +38,7 @@ use crate::types::{
     parse_taste_picks, parse_track, Album, Artist, ArtistSummary, Charts, ImportPreview,
     SearchResults, Suggestion, TastePicks, Track, TrackId, VideoId,
 };
-use crate::youtube::{http_client, Youtube, YOUTUBE};
+use crate::youtube::{http_client, is_refusal, Youtube, YOUTUBE};
 use crate::ytdlp::YtDlp;
 use crate::{import, library_routes, token};
 
@@ -329,7 +329,7 @@ async fn from_youtube(
     let range = headers.get(RANGE).and_then(|range| range.to_str().ok()).unwrap_or("bytes=0-");
     let link = app.streams.link(id, kind).await?;
     let mut answer = app.youtube.file(&link, range).await?;
-    if matches!(answer.status().as_u16(), 403 | 410) {
+    if is_refusal(answer.status()) {
         app.streams.drop_link(id, kind, &link);
         answer = app.youtube.file(&app.streams.link(id, kind).await?, range).await?;
     }
@@ -592,7 +592,11 @@ mod tests {
         assert_eq!(read(ask("bytes=9-").await).await, b"9");
         let whole = s.send(Method::GET, "/stream/video_00001", &[], "").await;
         assert_eq!(read(whole).await, b"0123456789");
-        assert_eq!(s.youtube.tube().ranges, ["bytes=2-4", "bytes=2-4", "bytes=9-", "bytes=0-"]);
+        // Each direct link is tried at the song's last byte first.
+        assert_eq!(
+            s.youtube.tube().ranges,
+            ["bytes=9-9", "bytes=2-4", "bytes=9-9", "bytes=2-4", "bytes=9-", "bytes=0-"]
+        );
         assert_eq!(s.get("/api/loudness/video_00001").await, json!({ "loudnessDb": -3.5 }));
         assert_eq!(
             read(s.send(Method::GET, "/video/video_00001", &[], "").await).await,
@@ -684,7 +688,7 @@ mod tests {
         assert_eq!(s.send(Method::POST, "/api/karaoke/lead/model", &[], "").await.status(), 415);
         assert_eq!(s.ok(Method::DELETE, path, Value::Null).await["all"]["songs"], 0);
         let missing = json!({ "model": { "state": "missing" }, "songs": 0, "bytes": 0 });
-        let missing = json!({ "all": missing, "lead": missing });
+        let missing = json!({ "all": missing, "lead": missing, "light": missing });
         assert_eq!(s.ok(Method::DELETE, "/api/karaoke/songs", Value::Null).await, missing);
         assert_eq!(s.ok(Method::DELETE, "/api/karaoke/all/model", Value::Null).await, missing);
     }

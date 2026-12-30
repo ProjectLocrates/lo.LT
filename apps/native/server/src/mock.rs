@@ -213,7 +213,7 @@ async fn outside(silence: PathBuf) -> Outside {
     Outside {
         lrclib: format!("{internet}/lrclib"),
         latest_yt_dlp: format!("{internet}/yt-dlp"),
-        karaoke_models: karaoke::Each { all: model.clone(), lead: model },
+        karaoke_models: karaoke::Each { all: model.clone(), lead: model.clone(), light: model },
         youtube: internet,
         yt_dlp,
         toolbox: None,

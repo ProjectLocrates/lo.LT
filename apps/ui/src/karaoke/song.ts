@@ -1,6 +1,6 @@
 // Reads a song's sound for karaoke. A whole song takes a second or two to fetch and decode, so the
 // seconds around the spot being heard are read first, on their own.
-import { KARAOKE_SAMPLE_RATE } from "@looptone/core";
+import { KARAOKE_SAMPLE_RATE, type KaraokeVoices } from "@looptone/core";
 import { type Stretch, soundFor } from "@looptone/core/mdx";
 import { webmIndex } from "./webm";
 
@@ -32,7 +32,12 @@ const cut = ({ from, left, right }: Stretch, skip: number, end = left.length): S
 });
 
 /** The sound around `at` seconds from a WebM file, or null when the song isn't one. */
-async function readAround(url: string, at: number, signal: AbortSignal): Promise<Stretch | null> {
+async function readAround(
+  url: string,
+  voices: KaraokeVoices,
+  at: number,
+  signal: AbortSignal,
+): Promise<Stretch | null> {
   const read = async (from: number, to: number) => {
     const response = await fetch(url, { signal, headers: { range: `bytes=${from}-${to - 1}` } });
     return response.status === 206 ? new Uint8Array(await response.arrayBuffer()) : null;
@@ -41,7 +46,7 @@ async function readAround(url: string, at: number, signal: AbortSignal): Promise
   const index = start && webmIndex(start);
   if (!index) return null;
 
-  const [from, to] = soundFor(at * KARAOKE_SAMPLE_RATE);
+  const [from, to] = soundFor(at * KARAOKE_SAMPLE_RATE, voices);
   const msOf = (sample: number) => (sample / KARAOKE_SAMPLE_RATE) * 1000;
   const { clusters, head } = index;
   const first = clusters.findLast((c) => c.ms <= msOf(from) - SETTLE_S * 1000) ?? clusters[0];
@@ -61,8 +66,13 @@ async function readAround(url: string, at: number, signal: AbortSignal): Promise
 }
 
 /** The first part of any other kind of file, up to what is needed at `at` seconds. */
-async function readStart(bytes: Uint8Array, at: number, seconds: number): Promise<Stretch | null> {
-  const [, to] = soundFor(at * KARAOKE_SAMPLE_RATE);
+async function readStart(
+  bytes: Uint8Array,
+  voices: KaraokeVoices,
+  at: number,
+  seconds: number,
+): Promise<Stretch | null> {
+  const [, to] = soundFor(at * KARAOKE_SAMPLE_RATE, voices);
   // A little more than its share, for the parts of a song that take more bytes than others.
   const share = (to / KARAOKE_SAMPLE_RATE / seconds) * 1.2;
   // Past half of the song this would hardly be quicker than all of it.
@@ -73,11 +83,12 @@ async function readStart(bytes: Uint8Array, at: number, seconds: number): Promis
 }
 
 /**
- * Read the song at `url`, which is `seconds` long. `onSound` hears the part around `at` seconds as
- * soon as it is here, if it can be read on its own, and then the whole song.
+ * Read the song at `url`, which is `seconds` long, to take `voices` out. `onSound` hears the part
+ * around `at` seconds as soon as it is here, if it can be read on its own, and then the whole song.
  */
 export async function readSong(
   url: string,
+  voices: KaraokeVoices,
   at: number,
   seconds: number,
   signal: AbortSignal,
@@ -89,14 +100,14 @@ export async function readSong(
     if (part && !done && !signal.aborted) onSound(part, false);
     return part !== null;
   };
-  const around = readAround(url, at, signal).then(hearPart, () => false);
+  const around = readAround(url, voices, at, signal).then(hearPart, () => false);
 
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("Couldn't load the song.");
   const bytes = new Uint8Array(await response.arrayBuffer());
   const whole = decode(bytes);
   whole.catch(() => {});
-  if (!(await around)) readStart(bytes, at, seconds).then(hearPart, () => {});
+  if (!(await around)) readStart(bytes, voices, at, seconds).then(hearPart, () => {});
   const song = await whole.catch(() => {
     throw new Error("Couldn't read the song's audio.");
   });

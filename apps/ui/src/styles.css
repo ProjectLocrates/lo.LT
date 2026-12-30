@@ -1896,7 +1896,7 @@ p {
   color: var(--text-2);
 }
 
-/* Downloaded, Local files and Settings, at phone width only: the sidebar has them elsewhere. */
+/* Downloaded and Local files, at phone width only: the sidebar has them elsewhere. */
 .library-more {
   display: none;
   flex-wrap: wrap;
@@ -2348,7 +2348,7 @@ p {
 
 /* Phone width: the main area and the player bar only. */
 
-/* Phone width: the song playing and three tabs, docked at the bottom in place of the sidebar and
+/* Phone width: the song playing and five tabs, docked at the bottom in place of the sidebar and
    the player bar. */
 
 .dock {

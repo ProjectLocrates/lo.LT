@@ -88,8 +88,9 @@ export function Menu(props: Props) {
     const onPointer = (e: PointerEvent) => {
       if (!inside(e.target)) close(false);
     };
+    // The menu would come off its button. What scrolls beside it, such as the lyrics, may go on.
     const onScroll = (e: Event) => {
-      if (!inside(e.target)) close(false);
+      if (e.target instanceof Node && e.target.contains(button.current)) close(false);
     };
     const onResize = () => close(false);
     document.addEventListener("pointerdown", onPointer);

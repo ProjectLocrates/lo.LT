@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -85,10 +85,17 @@ pub struct AudioTrack {
     pub audio_is_default: Option<bool>,
 }
 
+/// What YouTube offers of a video.
+pub struct Offer {
+    pub formats: Vec<Format>,
+    /// The visitor id that asked. YouTube may refuse its links and serve another visitor's.
+    pub visitor: String,
+}
+
 pub struct Youtube {
     http: Client,
     base: String,
-    /// The id YouTube gave this session with its first answer.
+    /// The id YouTube gave this session, until `forget_visitor`.
     visitor: Mutex<Option<String>>,
 }
 
@@ -99,6 +106,11 @@ pub fn http_client() -> Result<Client> {
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30));
     Ok(client.build()?)
+}
+
+/// YouTube won't serve this link, but may serve another to the same file.
+pub fn is_refusal(status: StatusCode) -> bool {
+    matches!(status, StatusCode::FORBIDDEN | StatusCode::GONE)
 }
 
 /// A failed request in words, without its address: a song's link holds this computer's own.
@@ -117,8 +129,19 @@ impl Youtube {
         Youtube { http, base: base.to_owned(), visitor: Mutex::default() }
     }
 
-    async fn ask(&self, app: &App, what: &str, mut body: Value) -> Result<Value> {
+    async fn ask(&self, app: &App, what: &str, body: Value) -> Result<Value> {
         let visitor = lock(&self.visitor).clone();
+        self.ask_as(visitor, app, what, body).await
+    }
+
+    async fn ask_as(
+        &self,
+        visitor: Option<String>,
+        app: &App,
+        what: &str,
+        mut body: Value,
+    ) -> Result<Value> {
+        let is_new = visitor.is_none();
         let mut client =
             json!({ "hl": "en", "clientName": app.name, "clientVersion": app.version });
         for (key, value) in app.device {
@@ -145,10 +168,27 @@ impl Youtube {
             return Err(Error::failed(format!("YouTube answered {}", answer.status().as_u16())));
         }
         let page: Value = serde_json::from_slice(&answer.bytes().await.map_err(unreachable)?)?;
-        if let Some(id) = pages::visitor(&page) {
+        // An answer to a visitor names that same one, which may be forgotten by now.
+        if let Some(id) = pages::visitor(&page).filter(|_| is_new) {
             lock(&self.visitor).get_or_insert(id);
         }
         Ok(page)
+    }
+
+    /// This session's visitor id, a new one if there is none.
+    async fn visitor(&self) -> Result<String> {
+        let known = lock(&self.visitor).clone();
+        if let Some(id) = known {
+            return Ok(id);
+        }
+        self.ask_as(None, &VISION, "visitor_id", json!({})).await?;
+        let new = lock(&self.visitor).clone();
+        new.ok_or_else(|| Error::failed("YouTube gave no visitor id"))
+    }
+
+    /// Get a new visitor id for the next question, unless that has happened since `id`.
+    pub fn forget_visitor(&self, id: &str) {
+        lock(&self.visitor).take_if(|now| now == id);
     }
 
     /// Search YouTube Music. `filter` is the site's own code for "songs only" and the like. Without
@@ -177,13 +217,11 @@ impl Youtube {
     }
 
     /// The files YouTube offers of a video, each with a link that plays.
-    pub async fn formats(&self, id: &VideoId) -> Result<Vec<Format>> {
+    pub async fn formats(&self, id: &VideoId) -> Result<Offer> {
         // YouTube answers no player request without a visitor id.
-        if lock(&self.visitor).is_none() {
-            self.ask(&VISION, "visitor_id", json!({})).await?;
-        }
+        let visitor = self.visitor().await?;
         let ask = json!({ "videoId": id.as_str(), "contentCheckOk": true, "racyCheckOk": true });
-        let mut answer = self.ask(&VISION, "player", ask).await?;
+        let mut answer = self.ask_as(Some(visitor.clone()), &VISION, "player", ask).await?;
         let status = &answer["playabilityStatus"];
         if status["status"] != "OK" {
             let reason = status["reason"].as_str().unwrap_or("no reason given");
@@ -191,7 +229,25 @@ impl Youtube {
         }
         let formats = answer["streamingData"]["adaptiveFormats"].take();
         let formats = formats.as_array().map_or(&[][..], Vec::as_slice);
-        Ok(formats.iter().filter_map(|f| Format::deserialize(f).ok()).collect())
+        let formats = formats.iter().filter_map(|f| Format::deserialize(f).ok()).collect();
+        Ok(Offer { formats, visitor })
+    }
+
+    /// Whether YouTube refuses the end of a file. It serves some visitors only the first 1 MB of
+    /// many songs, and refuses a request that reaches past that. No answer counts as no.
+    pub async fn refuses_end(&self, format: &Format) -> bool {
+        let size = format.content_length.as_ref().and_then(|size| size.parse::<u64>().ok());
+        let Some(last) = size.and_then(|size| size.checked_sub(1)) else {
+            return false;
+        };
+        let ask = self.http.get(&format.url).header("range", format!("bytes={last}-{last}"));
+        let Ok(answer) = ask.timeout(Duration::from_secs(3)).send().await else {
+            return false;
+        };
+        let refused = is_refusal(answer.status());
+        // Read, so that the song itself can use the same connection.
+        let _ = answer.bytes().await;
+        refused
     }
 
     /// Ask for a file at a link YouTube gave, from `range` on.

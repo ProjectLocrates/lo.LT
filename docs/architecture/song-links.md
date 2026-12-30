@@ -16,8 +16,9 @@ already running, and sends one request.
 1. A downloaded or local song plays from disk. Nothing below happens.
 2. If the server already has a link that is still good, it uses that.
 3. Otherwise it asks InnerTube which files the video has, and picks one.
-4. If that fails, or takes more than 6 seconds, yt-dlp finds the link.
-5. The server passes the audio from YouTube on to the page.
+4. It asks for the file's last byte, to see that YouTube serves the whole song.
+5. If any of that fails, or InnerTube takes more than 6 seconds, yt-dlp finds the link.
+6. The server passes the audio from YouTube on to the page.
 
 Downloads also try the direct link first, then yt-dlp.
 
@@ -47,14 +48,22 @@ The same answer says how loud the song is, which even volume needs. That used to
 Links are kept in memory until 5 minutes before they expire, so a song never starts on a dying one.
 They last about 6 hours. Closing the app forgets them.
 
-## When YouTube refuses a link
+## When YouTube refuses a visitor
+
+YouTube gives each session a **visitor ID**. It refuses some of them (11 of 40 in a test): for many
+songs they get the first 1 MB, and an error for anything past it. Every new link for such a visitor
+is refused too, and the server used to keep one ID until it closed. So on some starts most songs went
+to yt-dlp, and on a phone they seemed stuck.
+
+The last byte shows it before the song plays. The server then takes a new ID and asks again, up to 5
+times, before yt-dlp gets its turn. Each try takes about 0.2 s.
+
+## When YouTube refuses a link later
 
 The server drops the link and gets a new one, once:
 
-- **The network changed:** a new direct link is enough.
-- **Same network:** YouTube would refuse the next direct link too, so yt-dlp gets its turn.
-
-It tells the two apart by the network address inside the link.
+- **The network or the visitor ID changed:** a new direct link is enough.
+- **Both are the same:** YouTube would refuse the next direct link too, so yt-dlp gets its turn.
 
 ## Getting links early
 

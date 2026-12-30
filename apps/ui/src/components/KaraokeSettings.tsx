@@ -1,11 +1,19 @@
-import { KARAOKE_MODELS, type KaraokeMade, type KaraokeVoices } from "@looptone/core";
+import {
+  KARAOKE_MODELS,
+  KARAOKE_VOICES,
+  type KaraokeMade,
+  type KaraokeVoices,
+} from "@looptone/core";
 import { useEffect, useState } from "react";
 import { getKaraokeMade } from "../api";
 import { artistNames, formatBytes } from "../format";
+import { inAndroidApp } from "../platform";
 import {
   clearKaraokeSongs,
   downloadKaraokeModel,
+  type Remover,
   removeKaraoke,
+  setKaraokeRemover,
   useKaraoke,
 } from "../player/karaokeStore";
 import { Check } from "./AddToPlaylist";
@@ -17,68 +25,136 @@ const songs = (n: number) => `${n} ${n === 1 ? "song" : "songs"}`;
 
 /** Settings › Karaoke: what removes vocals, and the songs made without them. */
 export function KaraokeSettings() {
+  const { setup, unsupported, remover } = useKaraoke();
+  const problem = setup ? unsupported : "Couldn't reach the Looptone server.";
+  // The one chosen takes over from the other once it is here.
+  const used = [remover, ...REMOVERS].find((r) => setup?.[r].model.state === "ready");
   return (
     <>
-      <VocalRemover voices="all" />
-      <VocalRemover voices="lead" />
+      <section className="settings-row karaoke-removers" aria-labelledby="karaoke-remover-title">
+        <h3 id="karaoke-remover-title" className="sound-label">
+          Vocal remover
+        </h3>
+        {problem && <p className="hint">{problem}</p>}
+        {setup && inAndroidApp && <Model voices="light" />}
+        {setup && !inAndroidApp && (
+          <fieldset aria-labelledby="karaoke-remover-title">
+            {REMOVERS.map((r) => (
+              <Model
+                key={r}
+                voices={r}
+                pick={{ on: r === used, run: () => setKaraokeRemover(r) }}
+              />
+            ))}
+          </fieldset>
+        )}
+      </section>
+      {setup && !inAndroidApp && (
+        <div className="settings-row">
+          <Model voices="lead" />
+        </div>
+      )}
       <MadeSongs />
     </>
   );
 }
 
-const REMOVERS: Record<KaraokeVoices, { name: string; use: string }> = {
-  all: { name: "Vocal remover", use: "Karaoke needs it" },
-  lead: { name: "Lead singer remover", use: "Karaoke needs it to keep the backing vocals" },
+const REMOVERS: readonly Remover[] = ["all", "light"];
+
+/** Each model's name in the list and in a sentence, and what it is for. */
+const MODELS: Record<KaraokeVoices, { name: string; long: string; use: string }> = {
+  all: {
+    name: "Best quality",
+    long: "best quality vocal remover",
+    use: "Takes out more of the singer",
+  },
+  light: {
+    name: "Light",
+    long: "light vocal remover",
+    use: `${inAndroidApp ? "" : "For slower computers. "}You may still hear the singer faintly`,
+  },
+  lead: {
+    name: "Lead singer remover",
+    long: "lead singer remover",
+    use: "Karaoke needs it to keep the backing vocals",
+  },
 };
 
-/** A model: download it, follow the download, or remove it with every song made with it. */
-function VocalRemover({ voices }: { voices: KaraokeVoices }) {
+/**
+ * A model: download it, follow the download, or remove it with every song made with it. With
+ * `pick` it is one of a few to choose from, and choosing it downloads it first.
+ */
+function Model({
+  voices,
+  pick,
+}: {
+  voices: KaraokeVoices;
+  pick?: { on: boolean; run: () => void };
+}) {
   const { setup: each, unsupported, engine } = useKaraoke();
   const setup = each?.[voices];
-  const { name, use } = REMOVERS[voices];
+  const { name, long, use } = MODELS[voices];
   const { mb } = KARAOKE_MODELS[voices];
   const [confirming, setConfirming] = useState(false);
 
   const model = setup?.model;
-  const line = !setup
-    ? "Couldn't reach the Looptone server."
-    : model?.state === "downloading"
+  const ready = model?.state === "ready";
+  const slow = voices === "all" && engine === "processor";
+  const about = slow ? `${use}, but slower here without a graphics card` : use;
+  const line =
+    model?.state === "downloading"
       ? `Downloading… ${model.percent}%`
       : model?.state === "failed"
         ? `Couldn't download it. ${model.reason}`
-        : unsupported
-          ? unsupported
-          : model?.state === "ready"
-            ? `Ready · ${mb} MB · runs on your ${engine === "processor" ? "processor, as there's no graphics card to use" : "graphics card"}`
-            : `Not downloaded. ${use}: ${mb} MB, once.`;
+        : ready
+          ? `${about} · ${mb} MB`
+          : about;
 
   const button = (label: string, run: () => void) => (
-    <button type="button" className="ghost-btn done-btn" onClick={run}>
+    <button
+      type="button"
+      className="ghost-btn done-btn"
+      aria-label={`${label}: ${long}`}
+      onClick={run}
+    >
       {label}
     </button>
   );
   // A browser that can't run it may still remove what another one set up.
   const canDownload = !unsupported && (model?.state === "missing" || model?.state === "failed");
+  const text = (
+    <span className="track-text">
+      {!inAndroidApp && <span className="sound-label">{name}</span>}
+      <span className="hint karaoke-status">{line}</span>
+    </span>
+  );
 
   return (
-    <div className="settings-row karaoke-remover">
-      <span className="track-text">
-        <span className="sound-label">{name}</span>
-        <span className="hint karaoke-status">{line}</span>
-      </span>
-      {setup && (
-        <span className="karaoke-buttons">
-          {canDownload &&
-            button(model.state === "failed" ? "Try again" : `Download · ${mb} MB`, () =>
-              downloadKaraokeModel(voices),
-            )}
-          {model?.state === "downloading" && button("Cancel", () => removeKaraoke(voices))}
-          {model?.state === "ready" && button("Remove", () => setConfirming(true))}
-        </span>
+    <div className="karaoke-model">
+      {pick ? (
+        <button
+          type="button"
+          className="karaoke-use"
+          aria-pressed={pick.on}
+          disabled={!!unsupported}
+          onClick={pick.run}
+        >
+          <span className="karaoke-dot" />
+          {text}
+        </button>
+      ) : (
+        text
       )}
+      {canDownload &&
+        button(
+          model.state === "failed" ? "Try again" : `Download · ${mb} MB`,
+          pick?.run ?? (() => downloadKaraokeModel(voices)),
+        )}
+      {model?.state === "downloading" && button("Cancel", () => removeKaraoke(voices))}
+      {ready && button("Remove", () => setConfirming(true))}
       <ConfirmDialog
         open={confirming}
-        title={`Remove the ${name.toLowerCase()}?`}
+        title={`Remove the ${long}?`}
         body={`Deletes it${setup?.songs ? ` and the ${songs(setup.songs)} made with it (${formatBytes(setup.bytes)})` : ""}. You can download it again later.`}
         confirmLabel="Remove"
         onCancel={() => setConfirming(false)}
@@ -91,7 +167,7 @@ function VocalRemover({ voices }: { voices: KaraokeVoices }) {
   );
 }
 
-/** A song may be made both ways. */
+/** A song may be made more than one way. */
 const keyOf = ({ id, voices }: KaraokeMade) => `${voices} ${id}`;
 
 /** The songs made without vocals: tick some to clear them, or clear them all. */
@@ -102,8 +178,10 @@ function MadeSongs() {
   const [confirming, setConfirming] = useState(false);
 
   // Asked again whenever the count or size changes: a song made, or some cleared.
-  const count = setup && setup.all.songs + setup.lead.songs;
-  const bytes = setup && setup.all.bytes + setup.lead.bytes;
+  const sum = (part: "songs" | "bytes") =>
+    setup && KARAOKE_VOICES.reduce((n, voices) => n + setup[voices][part], 0);
+  const count = sum("songs");
+  const bytes = sum("bytes");
   // biome-ignore lint/correctness/useExhaustiveDependencies: count and bytes say when to ask again.
   useEffect(() => {
     let live = true;
@@ -140,7 +218,7 @@ function MadeSongs() {
           Songs without vocals
         </h3>
         <p className="hint">
-          Songs you've turned karaoke on for. Each is saved on this computer so it plays without the
+          Songs you've turned karaoke on for. Each is saved on this device so it plays without the
           singer straight away next time. Clearing a song frees its space; it's made again the next
           time you turn karaoke on for it.
         </p>
@@ -213,6 +291,7 @@ function MadeSongs() {
                 </span>
                 <span className="track-artist ellipsis">
                   {m.voices === "lead" && "With backing vocals · "}
+                  {m.voices === "light" && !inAndroidApp && "Light vocal remover · "}
                   {m.track ? artistNames(m.track) : m.id}
                 </span>
               </span>

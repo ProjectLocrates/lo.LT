@@ -4,7 +4,8 @@
 //!
 //! The folder: `models` holds the model that takes all vocals out, `songs` the instrumentals made
 //! with it, and `.work` whatever is still arriving, so that a half file is never served or mistaken
-//! for a whole one. `lead` holds the same three for the model that takes only the lead singer out.
+//! for a whole one. `lead` holds the same three for the model that takes only the lead singer out,
+//! and `light` for the one small enough for a phone.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -27,11 +28,17 @@ use crate::jobs::{lock, Transfer};
 use crate::types::{parse_track, Track, TrackId};
 
 /// The voices karaoke takes out: all of them, or the lead singer's, which keeps the backing vocals.
+/// `Light` takes out all of them too, less cleanly, with a model small enough for a phone.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Voices {
     All,
     Lead,
+    Light,
+}
+
+impl Voices {
+    const EVERY: [Voices; 3] = [Voices::All, Voices::Lead, Voices::Light];
 }
 
 /// One for each of the [`Voices`].
@@ -39,10 +46,11 @@ pub enum Voices {
 pub struct Each<T> {
     pub all: T,
     pub lead: T,
+    pub light: T,
 }
 
-/// A model that takes voices out: the address Ultimate Vocal Remover publishes it at, and the
-/// fingerprint of the file Looptone was built on.
+/// A model that takes voices out: the address it is published at, and the fingerprint of the file
+/// Looptone was built on.
 #[derive(Clone, Debug)]
 pub struct Model {
     pub url: String,
@@ -51,6 +59,7 @@ pub struct Model {
 
 /// The page's half is packages/core/src/karaoke.ts.
 pub fn models() -> Each<Model> {
+    // Ultimate Vocal Remover's.
     let model = |name: &str, sha256: &str| Model {
         url: format!(
             "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/{name}"
@@ -66,6 +75,13 @@ pub fn models() -> Each<Model> {
             "UVR_MDXNET_KARA_2.onnx",
             "bf32e15105a09c0f7dddd2b67346146334d6f3ecb399ed7638eba2ab07cbf5f4",
         ),
+        // Deezer's Spleeter, the half that finds the voice, as the sherpa-onnx project converted it.
+        light: Model {
+            url: "https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/\
+                  93ba771920ade509f8cbd6825b1a90856c797e08/vocals.fp16.onnx"
+                .into(),
+            sha256: "24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668".into(),
+        },
     }
 }
 
@@ -123,10 +139,11 @@ pub struct Karaoke(Each<Arc<Remover>>);
 impl Karaoke {
     /// `folder` is Looptone's own.
     pub fn new(folder: &Path, http: &Client, models: Each<Model>) -> Result<Karaoke> {
-        let Each { all, lead } = models;
+        let Each { all, lead, light } = models;
         Ok(Karaoke(Each {
             all: Remover::new(Voices::All, folder, http.clone(), all)?,
             lead: Remover::new(Voices::Lead, &folder.join("lead"), http.clone(), lead)?,
+            light: Remover::new(Voices::Light, &folder.join("light"), http.clone(), light)?,
         }))
     }
 
@@ -135,17 +152,24 @@ impl Karaoke {
         match voices {
             Voices::All => &self.0.all,
             Voices::Lead => &self.0.lead,
+            Voices::Light => &self.0.light,
         }
     }
 
     pub fn setup(&self) -> Result<Each<Setup>> {
-        Ok(Each { all: self.0.all.setup()?, lead: self.0.lead.setup()? })
+        Ok(Each {
+            all: self.0.all.setup()?,
+            lead: self.0.lead.setup()?,
+            light: self.0.light.setup()?,
+        })
     }
 
     /// Every instrumental made, the newest first.
     pub fn made(&self) -> Result<Vec<Made>> {
-        let mut list = self.0.all.made()?;
-        list.extend(self.0.lead.made()?);
+        let mut list = Vec::new();
+        for voices in Voices::EVERY {
+            list.extend(self.of(voices).made()?);
+        }
         list.sort_by_key(|made| std::cmp::Reverse(made.made_at));
         Ok(list)
     }
@@ -153,7 +177,7 @@ impl Karaoke {
     /// The voices each of these songs was already made without. The others are left out.
     pub fn ready(&self, ids: &[TrackId]) -> BTreeMap<TrackId, Vec<Voices>> {
         let made = |id: &TrackId| -> Vec<Voices> {
-            let voices = [Voices::All, Voices::Lead].into_iter();
+            let voices = Voices::EVERY.into_iter();
             voices.filter(|voices| self.of(*voices).file(id).is_some()).collect()
         };
         let songs = ids.iter().map(|id| (id.clone(), made(id)));
@@ -162,8 +186,7 @@ impl Karaoke {
 
     /// Delete every instrumental. The models stay.
     pub fn clear_songs(&self) -> Result<()> {
-        self.0.all.clear_songs()?;
-        self.0.lead.clear_songs()
+        Voices::EVERY.into_iter().try_for_each(|voices| self.of(voices).clear_songs())
     }
 }
 
@@ -409,7 +432,7 @@ mod tests {
         let folder = TempFolder::new();
         let sha256 = format!("{:x}", Sha256::digest(expected));
         let model = Model { url, sha256 };
-        let models = Each { all: model.clone(), lead: model };
+        let models = Each { all: model.clone(), lead: model.clone(), light: model };
         let karaoke =
             Karaoke::new(&folder.path("karaoke"), &http_client().unwrap(), models).unwrap();
         (karaoke, github, folder)

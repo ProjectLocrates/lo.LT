@@ -12,8 +12,9 @@ declare global {
 const inApp = "__TAURI_INTERNALS__" in window;
 
 /**
- * Inside the Android app. A phone has no mini player window, no file manager to show a file in,
- * no folders of music the app can scan, and karaoke isn't tried there yet.
+ * Inside the Android app. A phone has no mini player window, no file manager to show a file in, no
+ * folders of music the app can scan, and only the light model for karaoke: the others are slower
+ * than the song there.
  */
 export const inAndroidApp = inApp && /Android/i.test(navigator.userAgent);
 

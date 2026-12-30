@@ -4,13 +4,7 @@
 // is encoded as an Ogg Opus file, to keep. It runs off the page's thread so the page stays smooth;
 // the model stays loaded between songs.
 import { KARAOKE_SAMPLE_RATE, type KaraokeVoices } from "@looptone/core";
-import {
-  createSeparation,
-  type Separation,
-  STEP,
-  type Stretch,
-  WIDE_STEP,
-} from "@looptone/core/mdx";
+import { createSeparation, type Separation, type Stretch, WIDE_STEP } from "@looptone/core/mdx";
 import * as ort from "onnxruntime-web/webgpu";
 import { granulesOf, OPUS_CONFIG, oggOpus, preSkipOf } from "./ogg";
 import type { FromWorkerToPlayer } from "./player.worklet";
@@ -155,6 +149,8 @@ async function encode({ blended }: Separation, length: number): Promise<Blob> {
 type Job = {
   id: number;
   engine: Engine;
+  /** The model may be slower than the song here: any but the light one, on the processor. */
+  slow: boolean;
   player: MessagePort;
   save: boolean;
   separation: Separation;
@@ -185,8 +181,10 @@ function hear(to: Job, sound: Stretch, whole: boolean): void {
   ]);
 }
 
-/** A guess at how long a chunk takes on a graphics card, until one is made. */
+/** A guess at how long a chunk takes where that is quick, until one is made. */
 const FIRST_PACE_MS = 700;
+/** The same for the light model on one core, as in Android's webview, which gives a page no more. */
+const ONE_CORE_PACE_MS = 4000;
 /** Plans count on chunks that take this much longer than the last ones did. */
 const CARE = 1.15;
 /** How long a chunk takes, in ms, or null while that isn't known. Kept between songs. */
@@ -197,16 +195,17 @@ const breathe = () => new Promise((resolve) => setTimeout(resolve));
 
 /** Make the job's song, chunk after chunk, until it is done or another takes its place. */
 async function work(own: Job, model: string): Promise<void> {
-  const { separation, engine } = own;
+  const { separation, engine, slow } = own;
   const session = await sessionOf(model, engine);
-  if (engine === "graphics card") pace ??= FIRST_PACE_MS;
+  const first = engine === "processor" && threads() === 1 ? ONE_CORE_PACE_MS : FIRST_PACE_MS;
+  if (!slow) pace ??= first;
   let ahead: { chunk: number; drawn: Float32Array } | null = null;
   let planned: number | null | undefined;
 
   /** The chunk to make now, or the one after that when `besides` is on its way. */
   const pick = (besides?: number): number | null => {
     if (own.reach === 0) return null;
-    if (engine === "processor") {
+    if (slow) {
       // Making a song takes minutes, so it starts once karaoke is on and all of the song is here.
       if (own.length === null || own.reach < Number.POSITIVE_INFINITY) return null;
       // The song's last chunk shows how fast this computer is: nobody waits for that one.
@@ -243,12 +242,14 @@ async function work(own: Job, model: string): Promise<void> {
     const started = performance.now();
     const drawn = ahead?.chunk === chunk ? ahead.drawn : separation.draw(chunk);
     const input = new ort.Tensor("float32", drawn, [...separation.shape]);
-    const answer = onEngine(session.run({ input }));
+    // The models name what goes in and what comes out differently.
+    const [heard = "", answered = ""] = [session.inputNames[0], session.outputNames[0]];
+    const answer = onEngine(session.run({ [heard]: input }));
     atRest = answer.catch(() => {});
     // The next chunk's picture is drawn while the graphics card works on this one.
     const after = engine === "graphics card" ? pick(chunk) : null;
     ahead = after === null ? null : { chunk: after, drawn: separation.draw(after) };
-    const { output } = await answer;
+    const output = (await answer)[answered];
     if (job !== own) return;
     const { from, left, right } = separation.keep(chunk, output?.data as Float32Array);
     const to = from + left.length;
@@ -275,12 +276,14 @@ self.addEventListener("message", ({ data }: MessageEvent<ToWorker>) => {
   if (data.type === "open") {
     job?.wake();
     const { id, voices, engine, player, save } = data;
+    const slow = engine === "processor" && voices !== "light";
     const own: Job = {
       id,
       engine,
+      slow,
       player,
       save,
-      separation: createSeparation(voices, engine === "processor" ? WIDE_STEP : STEP),
+      separation: createSeparation(voices, slow ? WIDE_STEP : undefined),
       length: null,
       at: 0,
       time: 0,

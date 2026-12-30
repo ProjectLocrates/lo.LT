@@ -2,7 +2,6 @@ import { type ReactNode, useState } from "react";
 import { InfoIcon, KaraokeIcon, SettingsIcon, SoundIcon } from "../components/Icons";
 import { KaraokeSettings } from "../components/KaraokeSettings";
 import { SoundSettings } from "../components/SoundSettings";
-import { inAndroidApp } from "../platform";
 import type { Player } from "../player/usePlayer";
 import { type SettingsSection, useNavigation } from "../route";
 import { loadTheme, saveTheme, type Theme } from "../storage";
@@ -12,13 +11,12 @@ import "./settings.css";
 
 type Section = { id: SettingsSection; name: string; icon: ReactNode };
 
-const ALL_SECTIONS: Section[] = [
+const SECTIONS: Section[] = [
   { id: "general", name: "General", icon: <SettingsIcon /> },
   { id: "sound", name: "Sound", icon: <SoundIcon /> },
   { id: "karaoke", name: "Karaoke", icon: <KaraokeIcon /> },
   { id: "about", name: "About", icon: <InfoIcon /> },
 ];
-const SECTIONS = ALL_SECTIONS.filter((s) => !(inAndroidApp && s.id === "karaoke"));
 
 /** Matches the phone layout in styles.css: one column, the dock at the bottom. */
 const PHONE = "(max-width: 900px)";
