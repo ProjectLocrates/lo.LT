@@ -25,8 +25,10 @@ mod rank;
 mod recommend;
 mod reveal;
 mod song_order;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 mod spotify;
+#[cfg(target_os = "android")]
+pub use spotify::set_spotify_browser;
 mod stats;
 mod streams;
 mod taste;

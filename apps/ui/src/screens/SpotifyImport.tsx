@@ -5,7 +5,7 @@ import { useNavigation } from "../route";
 import { chosen, type List, type Match, parseExport, playlistId, resolve } from "./spotify";
 
 export function SpotifyImport({ url }: { url: string }) {
-  const [open, setOpen] = useState(!!url);
+  const [link, setLink] = useState(url);
   const [client, setClient] = useState(() => localStorage.getItem("lt.spotify.client") ?? "");
   const [lists, setLists] = useState<List[]>([]);
   const [list, setList] = useState<List>();
@@ -17,7 +17,7 @@ export function SpotifyImport({ url }: { url: string }) {
   useEffect(() => () => job.current?.abort(), []);
   const library = useLibrary(),
     nav = useNavigation();
-  const id = playlistId(url);
+  const id = playlistId(link);
   const tracks = chosen(rows);
   const selected = rows.filter((r) => r.selected).length;
   const failed = rows.filter((r) => r.failed).length;
@@ -56,7 +56,7 @@ export function SpotifyImport({ url }: { url: string }) {
       if (!res.ok)
         throw Error(
           res.status === 404
-            ? "URL transfer requires the Windows lo.LT build."
+            ? "Spotify URL import is unavailable on this platform."
             : (await res.text()).slice(0, 200),
         );
       const data: List = await res.json();
@@ -82,50 +82,64 @@ export function SpotifyImport({ url }: { url: string }) {
       nav.open({ name: "playlist", id: saved.id });
     });
   }
-  if (!open)
-    return (
-      <button type="button" className="white-btn" onClick={() => setOpen(true)}>
-        Import Spotify playlist
-      </button>
-    );
+  const configured = /^[a-f0-9]{32}$/i.test(client);
   return (
     <section className="import" aria-label="Spotify import">
-      <h2 className="section-title">Spotify playlist</h2>
-      <div className="import-card" style={{ display: "grid", gap: 14, minWidth: 0 }}>
+      <h2 className="section-title">Import Spotify playlist</h2>
+      <div className="import-card spotify-card">
         {!list && !busy && (
           <>
-            {id ? (
-              <>
-                <p>
-                  Transfer one of your own playlists. Register{" "}
-                  <code>http://127.0.0.1:4518/callback</code> in your Spotify developer app. Only
-                  the public client ID is needed.
-                </p>
-                <label>
-                  Spotify client ID{" "}
-                  <input
-                    className="import-name"
-                    value={client}
-                    autoComplete="off"
-                    onChange={(e) => setClient(e.target.value.trim())}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="pink-btn"
-                  disabled={!/^[a-f0-9]{32}$/i.test(client)}
-                  onClick={connect}
-                >
-                  Read playlist on Windows
-                </button>
-              </>
-            ) : (
-              <p>
-                {url
-                  ? "Use the full open.spotify.com/playlist/… link."
-                  : "Paste a Spotify playlist link in Search, or open your exported playlist file below."}
+            <label>
+              Spotify playlist URL
+              <input
+                type="url"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="Paste link from Spotify"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+              />
+            </label>
+            {link.trim() && !id && (
+              <p role="alert">
+                Use the full open.spotify.com/playlist/... link from Share &gt; Copy link.
               </p>
             )}
+            <details open={!localStorage.getItem("lt.spotify.client")}>
+              <summary>{configured ? "Spotify settings" : "One-time Spotify setup"}</summary>
+              <p>
+                In your Spotify developer dashboard, register this redirect URI for your Web API
+                app.
+              </p>
+              <input
+                aria-label="Redirect URI"
+                readOnly
+                value="http://127.0.0.1:4518/callback"
+                onFocus={(e) => e.target.select()}
+              />
+              <label>
+                Spotify client ID
+                <input
+                  value={client}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="32 characters"
+                  onChange={(e) => setClient(e.target.value.trim())}
+                />
+              </label>
+              <p>Use the public client ID only. Never enter your client secret.</p>
+            </details>
+            <button
+              type="button"
+              className="pink-btn"
+              disabled={!configured || !id}
+              onClick={connect}
+            >
+              Sign in &amp; import playlist
+            </button>
+            <p>For playlists you own. After sign-in, return to lo.LT to review matches.</p>
             <label>
               Spotify account export · playlist JSON{" "}
               <input

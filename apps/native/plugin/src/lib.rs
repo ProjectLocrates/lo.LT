@@ -32,6 +32,12 @@ pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new("looptone")
         .setup(|app, api| {
             let handle = api.register_android_plugin("app.looptone", "ServerPlugin")?;
+            let browser = handle.clone();
+            looptone_server::set_spotify_browser(Box::new(move |url| {
+                browser
+                    .run_mobile_plugin::<()>("spotifyBrowser", HashMap::from([("url", url)]))
+                    .is_ok()
+            }));
             app.manage(ServerPlugin(handle));
             Ok(())
         })

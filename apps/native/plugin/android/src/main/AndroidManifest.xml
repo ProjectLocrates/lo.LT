@@ -15,7 +15,15 @@
         <!-- Tauri's activity, with the splash screen for a theme (res/values/splash.xml). -->
         <activity
             android:name="${applicationId}.MainActivity"
-            android:theme="@style/Theme.Looptone.Splash" />
+            android:exported="true"
+            android:theme="@style/Theme.Looptone.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lolt" android:host="spotify" android:path="/return" />
+            </intent-filter>
+        </activity>
         <service
             android:name="app.looptone.PlaybackService"
             android:exported="false"

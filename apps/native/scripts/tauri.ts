@@ -61,7 +61,11 @@ function buildAndroid(): void {
   cpSync(join(root, "apps/ui/dist"), join(assets, "ui"), { recursive: true });
 
   // On a phone the UI ships as those assets, not as the desktop app's resource.
-  const config = JSON.stringify({ productName: "lo.LT", identifier: "nz.locrates.lolt", bundle: { resources: [] } });
+  const config = JSON.stringify({
+    productName: "lo.LT",
+    identifier: "nz.locrates.lolt",
+    bundle: { resources: [] },
+  });
   // Tauri's Android project is made on each machine (it holds this machine's paths). Looptone's
   // Android code is a plugin Tauri adds by itself (plugin/), except one app setting a plugin can't
   // make: youtubedl-android runs Python and QuickJS as programs from the native library folder,

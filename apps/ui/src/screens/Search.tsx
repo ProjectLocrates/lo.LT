@@ -155,7 +155,6 @@ export function SearchScreen(props: Props) {
         <SpotifyImport key={trimmed} url={trimmed} />
       ) : !trimmed ? (
         <>
-          {" "}
           <SpotifyImport url="" />
           <p className="muted">
             Find a song<span className="enter-hint">, then press Enter to play it</span>.

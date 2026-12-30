@@ -7,7 +7,19 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-const REDIRECT: &str = "http://127.0.0.1:4518/callback";
+#[cfg(target_os = "android")]
+type Browser = Box<dyn Fn(String) -> bool + Send + Sync>;
+#[cfg(target_os = "android")]
+static BROWSER: std::sync::OnceLock<Browser> = std::sync::OnceLock::new();
+#[cfg(target_os = "android")]
+pub fn set_spotify_browser(open: Browser) {
+    let _ = BROWSER.set(open);
+}
+
+#[cfg(target_os = "android")]
+const RETURN: &str = r#"<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>lo.LT</title><body style="background:#16151b;color:white;font:18px system-ui;text-align:center;padding:15vh 5vw"><h1>lo.LT</h1><a style="display:inline-block;padding:16px;color:black;background:#ff90bb;border-radius:32px" href="lolt://spotify/return">Return to lo.LT</a><p>If the app does not open, switch back to it manually.</p><script>history.replaceState(null,"","/done");location.replace("lolt://spotify/return")</script>"#;
+#[cfg(windows)]
+const RETURN: &str = "You can close this tab and return to lo.LT.";
 type Failure = (StatusCode, &'static str);
 const NETWORK: Failure =
     (StatusCode::BAD_GATEWAY, "Spotify did not respond. Retry or use a playlist JSON file.");
@@ -23,12 +35,10 @@ struct Callback {
 }
 
 async fn authorize(client: &str) -> Result<String, Failure> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:4518").await.map_err(|_| {
-        (
-            StatusCode::CONFLICT,
-            "Port 4518 is busy. Finish the previous sign-in or wait two minutes.",
-        )
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|_| {
+        (StatusCode::CONFLICT, "Could not start the local Spotify callback. Retry sign-in.")
     })?;
+    let redirect = format!("http://{}/callback", listener.local_addr().map_err(|_| NETWORK)?);
     let verifier = format!("{}{}", new_token(), new_token());
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let state = new_token();
@@ -37,7 +47,7 @@ async fn authorize(client: &str) -> Result<String, Failure> {
         [
             ("client_id", client),
             ("response_type", "code"),
-            ("redirect_uri", REDIRECT),
+            ("redirect_uri", redirect.as_str()),
             ("state", &state),
             ("scope", "playlist-read-private"),
             ("code_challenge_method", "S256"),
@@ -50,19 +60,27 @@ async fn authorize(client: &str) -> Result<String, Failure> {
         "/callback",
         get(move |Query(q): Query<Callback>| async move {
             if q.state != state {
-                return "Invalid state. Return to lo.LT and retry.";
+                return axum::response::Html("Invalid state. Return to lo.LT and retry.");
             }
             let _ = tx.try_send(q.code);
-            "You can close this tab and return to lo.LT."
+            axum::response::Html(RETURN)
         }),
     );
+    #[cfg(target_os = "android")]
+    if !BROWSER.get().is_some_and(|open| open(url.to_string())) {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Could not open the browser. Check the default browser on this phone.",
+        ));
+    }
+    #[cfg(windows)]
     std::process::Command::new("explorer.exe").arg(url.as_str()).spawn().map_err(|_| NETWORK)?;
     let serve = async {
         let _ = axum::serve(listener, router).await;
     };
     let code = tokio::select! {
     _=serve=>return Err(NETWORK),
-    result=tokio::time::timeout(Duration::from_secs(120),rx.recv())=>result.ok().flatten().flatten().ok_or((StatusCode::UNAUTHORIZED,"Sign-in cancelled or expired. Check your Spotify redirect URI."))?
+    result=tokio::time::timeout(Duration::from_secs(240),rx.recv())=>result.ok().flatten().flatten().ok_or((StatusCode::UNAUTHORIZED,"Sign-in cancelled or expired. Check your Spotify redirect URI."))?
     };
     let res = http()?
         .post("https://accounts.spotify.com/api/token")
@@ -70,7 +88,7 @@ async fn authorize(client: &str) -> Result<String, Failure> {
             ("grant_type", "authorization_code"),
             ("client_id", client),
             ("code", &code),
-            ("redirect_uri", REDIRECT),
+            ("redirect_uri", redirect.as_str()),
             ("code_verifier", &verifier),
         ])
         .send()

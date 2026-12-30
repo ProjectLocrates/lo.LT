@@ -2605,6 +2605,34 @@ p {
   background: var(--surface);
 }
 
+.import-card.spotify-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: clamp(14px, 4vw, 24px);
+  overflow-wrap: anywhere;
+}
+.spotify-card details, .spotify-card label { min-width: 0; }
+.spotify-card summary { cursor: pointer; font-weight: 700; }
+.spotify-card p { color: var(--text-2); font-size: 14px; line-height: 1.45; margin: 8px 0; }
+.spotify-card input:not(.import-name) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 8px 0;
+  padding: 12px 8px;
+  border: 1px solid var(--outline-soft);
+  border-radius: 8px;
+  background: rgb(0 0 0 / 18%);
+  color: var(--text);
+  font-size: 16px;
+  user-select: text;
+}
+.spotify-card input[readonly] { font-size: 13px; }
+.spotify-card .pink-btn { white-space: normal; min-height: 44px; }
+.spotify-card select { max-width: 100%; }
+
 .import-head {
   display: flex;
   flex-wrap: wrap;

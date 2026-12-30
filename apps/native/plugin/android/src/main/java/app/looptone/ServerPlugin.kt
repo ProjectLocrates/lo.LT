@@ -13,14 +13,28 @@ import app.tauri.plugin.Plugin
 import java.io.File
 
 @TauriPlugin
-class ServerPlugin(activity: Activity) : Plugin(activity) {
-    private val context: Context = activity.applicationContext
+class ServerPlugin(private val viewActivity: Activity) : Plugin(viewActivity) {
+    private val context: Context = viewActivity.applicationContext
 
     /** The webview exists, before its first page: let the pages reach the media controls. */
     override fun load(webView: WebView) {
         super.load(webView)
         MediaBridge.attach(webView)
         Splash.cover(webView)
+    }
+
+    @Command
+    fun spotifyBrowser(invoke: Invoke) {
+        try {
+            val uri = android.net.Uri.parse(invoke.getArgs().getString("url"))
+            require(uri.scheme == "https" && uri.authority == "accounts.spotify.com" && uri.path == "/authorize")
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            viewActivity.startActivity(intent)
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject("Could not open Spotify sign-in")
+        }
     }
 
     /** The folder of the library, and the folder of the UI. */
