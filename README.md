@@ -22,8 +22,8 @@
 - **Synced lyrics**, with the song's video beside them.
 - **Crossfade, an equalizer, volume levelling** and a sleep timer.
 - **Karaoke**: turn the singer down, or off, while the song plays, and keep the backing vocals if
-  you like. The vocals are removed on your own computer, and each song is kept so it plays
-  straight away next time. The Android app doesn't have karaoke yet.
+  you like. The vocals are removed on your own device, and each song is kept so it plays
+  straight away next time. The Android app uses a lighter model, which can leave a faint singer.
 - **A mini player** on desktop, and a layout that fits phone-sized screens.
 - **Stats**: a heatmap of every day you listened, your streak, top songs and artists, when you
   listen, and liked songs you haven't played in a while.
@@ -92,9 +92,9 @@ on macOS, and `~/.local/share/looptone` on Linux.
 ## System design
 
 Everything runs on your own device. The only things that leave it are requests to YouTube and
-LRCLIB, and downloads from GitHub: yt-dlp and Deno for the desktop app, which keeps yt-dlp up to
-date, and, if you set up karaoke, the models that remove the vocals (MDX-Net HQ 4 and KARA 2). Once
-downloaded, the models run on your own computer.
+LRCLIB, and downloads: yt-dlp and Deno from GitHub for the desktop app, which keeps yt-dlp up to
+date, and, if you set up karaoke, the models that remove the vocals (MDX-Net HQ 4 and KARA 2 from
+GitHub, Spleeter from Hugging Face). Once downloaded, the models run on your own device.
 
 <p align="center">
   <picture>
@@ -144,7 +144,8 @@ The page removes the vocals itself; the server never runs the model. This is **i
 machine-learning inference**: [ONNX Runtime Web](https://onnxruntime.ai) runs UVR's
 **MDX-Net HQ 4**, a music source separation model (or **MDX-Net KARA 2**, which takes out the lead
 singer and leaves the backing vocals), on your graphics card through **WebGPU**, or on
-the processor through **WebAssembly** where there is no graphics card to use.
+the processor through **WebAssembly** where there is no graphics card to use. Slower computers can
+pick a light model in Settings, Deezer's **Spleeter**, and the Android app always uses it.
 
 It works live: the song keeps playing, and the singer goes as soon as the part you are at is done.
 
@@ -167,8 +168,8 @@ Steps 2 to 5 use the same settings as
 [audio-separator](https://github.com/nomadkaraoke/python-audio-separator), a Python tool for the
 same models.
 
-- The server downloads each model from GitHub once, when you ask for it, and checks its SHA-256
-  before using it: 56 MB for all vocals, 53 MB more for the lead singer only.
+- The server downloads each model once, when you ask for it, and checks its SHA-256 before using
+  it: 56 MB for all vocals, 53 MB more for the lead singer only, 20 MB for the light one.
 - The model holds over 1 GB of memory while it is loaded, so it is let go 5 minutes after its last
   song.
 - Songs over 20 minutes long are left as they are.

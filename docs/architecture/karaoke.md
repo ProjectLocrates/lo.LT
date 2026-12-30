@@ -43,6 +43,29 @@ Measured on a made-up song with a voice in the middle and a quieter one spread t
 Real recordings weren't measured. A lead voice that is doubled or spread wide may be taken for
 backing vocals, and the other way round.
 
+## The light model
+
+The two models above can be slower than the song on an old computer, and by estimate on a phone. **Settings › Karaoke**
+offers a third one, Deezer's **Spleeter** (20 MB), and the Android app has only that. It always runs
+on the processor.
+
+Spleeter comes as two halves, one that finds the voice and one that finds the music. Only the voice
+half is used: it is half the work, and in the test below it left less of the singer than both did.
+The song is then turned down, pitch by pitch, by the share of it that is voice. The model hears up to
+11 kHz, so everything above that is turned down by the average. Its chunks are about 12 seconds
+long, and a new one starts every 8.9 seconds.
+
+**The cost:** more of the singer stays. Measured on 11 clips of 7 seconds from MUSDB, a set of songs
+with their voices recorded apart:
+
+| Model | Singer left in the song |
+| --- | --- |
+| UVR-MDX-NET-Inst_HQ_4 | About 13% |
+| Spleeter, voice half | About 25% |
+
+On a Redmi Note 13, in Android's webview, a chunk takes about 3.8 s, so it stays ahead of the song. A
+page there isn't cross-origin isolated, so it gets one core.
+
 ## Why it starts fast
 
 The first version made the whole song before any of it played without the singer. Now the part
@@ -155,7 +178,8 @@ full volume is 1.
   leave a faint singer behind, or take a little music away.
 - **A slow computer without a graphics card can't start at once.** The first time a song plays, its
   singer may stay for much of it.
-- **The Android app doesn't have it.**
+- **The Android app has the light model only,** without "Keep backing vocals". Long songs and the
+  phone's heat weren't measured.
 - **Memory.** The loaded model holds over 1 GB, so it is dropped 5 minutes after the last karaoke
   song.
 - **Songs over 20 minutes** are refused, because they would fill too much memory.

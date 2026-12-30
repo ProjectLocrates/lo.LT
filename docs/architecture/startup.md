@@ -42,8 +42,6 @@ needs it.
 
 - **The UI is unpacked once.** A stamp file holds the time of the last install or update. While it
   matches, the copy is skipped.
-- **Karaoke's engine is left out on Android.** Phones have no karaoke, and the engine was 28 MB to
-  copy after every update.
 - **UI files are cached for good.** The build puts a fingerprint of the content in each name under
   `assets/`, so a changed file has a new name and an old copy is never wrong. The webview can also
   keep the scripts compiled. `index.html`, which names those files, is checked every time.
@@ -62,4 +60,3 @@ The start on a phone, before and after. The times above are from a computer.
 | Unpacking the UI on Android | `ServerPlugin.kt` in `apps/native/plugin/android` |
 | Unpacking and updating yt-dlp on Android | `YtDlp.kt`, beside it |
 | Caching the UI files | `apps/native/server/src/files.rs` |
-| Leaving out karaoke's engine | `apps/native/scripts/tauri.ts` |
