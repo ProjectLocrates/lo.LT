@@ -198,7 +198,7 @@ Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIB
 
 ## Status
 
-Early: version 0.3.1. There are apps for Windows, Macs with Apple silicon, and arm64 Android phones.
+Early: version 0.4.0. There are apps for Windows, Macs with Apple silicon, and arm64 Android phones.
 
 ## Disclaimer
 
