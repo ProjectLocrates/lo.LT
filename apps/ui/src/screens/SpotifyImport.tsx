@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { search } from "../api";
 import { useLibrary } from "../library/useLibrary";
 import { useNavigation } from "../route";
-import { chosen, type List, type Match, parseExport, playlistId, resolve } from "./spotify";
+import { chosen, type List, type Match, playlistId, resolve } from "./spotify";
+import { readPlaylists, selectList } from "./spotifyFiles";
 
+// Retain only playlist metadata while this app session is open.
+let session: List[] = [];
+const completed = new Set<List>();
 export function SpotifyImport({ url }: { url: string }) {
   const [link, setLink] = useState(url);
   const [client, setClient] = useState(() => localStorage.getItem("lt.spotify.client") ?? "");
-  const [lists, setLists] = useState<List[]>([]);
+  const [lists, setLists] = useState<List[]>(session);
+  const [message, setMessage] = useState("");
   const [list, setList] = useState<List>();
   const [rows, setRows] = useState<Match[]>([]);
   const [name, setName] = useState("");
@@ -44,6 +49,13 @@ export function SpotifyImport({ url }: { url: string }) {
     setList(next);
     setError("");
   }
+  function choose(all: List[], target?: string) {
+    const found = selectList(all, target);
+    if (found) {
+      prepare(found);
+      setMessage(target ? "Link matched in the loaded export." : "");
+    } else setError("No unique ID match in this export. Select the playlist by name below.");
+  }
   function connect() {
     void run("Complete sign-in in your browser…", async (signal) => {
       localStorage.setItem("lt.spotify.client", client);
@@ -79,7 +91,13 @@ export function SpotifyImport({ url }: { url: string }) {
     void run("Saving…", async () => {
       const saved = await library.createPlaylist(tracks, name.trim());
       if (!saved) throw Error("Could not save. Your preview is still available.");
-      nav.open({ name: "playlist", id: saved.id });
+      if (list && lists.length > 1) {
+        completed.add(list);
+        setMessage(`Saved ${saved.name} (${tracks.length} tracks). Choose the next list.`);
+        setRows([]);
+        setList(undefined);
+        setLink("");
+      } else nav.open({ name: "playlist", id: saved.id });
     });
   }
   const configured = /^[a-f0-9]{32}$/i.test(client);
@@ -89,6 +107,38 @@ export function SpotifyImport({ url }: { url: string }) {
       <div className="import-card spotify-card">
         {!list && !busy && (
           <>
+            <p>
+              Load your Spotify Account data ZIP once, or select playlist JSON or CSV files. No
+              developer account needed. Only playlist files are read from the ZIP.
+            </p>
+            <label>
+              Choose export files
+              <input
+                type="file"
+                multiple
+                accept=".zip,.json,.csv,application/zip,application/json,text/csv"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (files.length)
+                    void run("Opening playlists...", async (signal) => {
+                      const all: List[] = [];
+                      for (const file of files) {
+                        if (file.size > 250000000)
+                          throw Error("Extract the ZIP first and select the playlist JSON files.");
+                        const buf = await file.arrayBuffer();
+                        if (signal.aborted) return;
+                        all.push(...readPlaylists(file.name, new Uint8Array(buf)));
+                      }
+                      session = all;
+                      completed.clear();
+                      setLists(all);
+                      setMessage("");
+                      if (id || all.length === 1) choose(all, id);
+                    });
+                }}
+              />
+            </label>
             <label>
               Spotify playlist URL
               <input
@@ -106,8 +156,60 @@ export function SpotifyImport({ url }: { url: string }) {
                 Use the full open.spotify.com/playlist/... link from Share &gt; Copy link.
               </p>
             )}
-            <details open={!localStorage.getItem("lt.spotify.client")}>
-              <summary>{configured ? "Spotify settings" : "One-time Spotify setup"}</summary>
+
+            <p>
+              A link selects a playlist from the loaded export when it contains playlist IDs. A link
+              alone cannot supply the track list.
+            </p>
+            {lists.length > 0 && (
+              <>
+                {id && (
+                  <button type="button" className="pink-btn" onClick={() => choose(lists, id)}>
+                    Find in export
+                  </button>
+                )}
+                <label>
+                  Playlists ({lists.filter((x) => completed.has(x)).length} of {lists.length} saved)
+                  <select
+                    style={{ width: "100%", padding: 12 }}
+                    value=""
+                    onChange={(e) => {
+                      const next = lists[Number(e.target.value)];
+                      if (next) {
+                        prepare(next);
+                        setMessage("");
+                      }
+                    }}
+                  >
+                    <option value="" disabled>
+                      Choose by name
+                    </option>
+                    {lists.map((x, i) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: export order is fixed
+                      <option key={i} value={i}>
+                        {completed.has(x) ? "Saved - " : ""}
+                        {x.name} ({x.rows.length})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  onClick={() => {
+                    session = [];
+                    completed.clear();
+                    setLists([]);
+                    setError("");
+                    setMessage("");
+                  }}
+                >
+                  Clear loaded export
+                </button>
+              </>
+            )}
+            <details>
+              <summary>{configured ? "Spotify settings" : "Advanced: developer sign-in"}</summary>
               <p>
                 In your Spotify developer dashboard, register this redirect URI for your Web API
                 app.
@@ -130,34 +232,17 @@ export function SpotifyImport({ url }: { url: string }) {
                 />
               </label>
               <p>Use the public client ID only. Never enter your client secret.</p>
+
+              <button
+                type="button"
+                className="pink-btn"
+                disabled={!configured || !id}
+                onClick={connect}
+              >
+                Sign in &amp; import playlist
+              </button>
+              <p>For playlists you own. After sign-in, return to lo.LT to review matches.</p>
             </details>
-            <button
-              type="button"
-              className="pink-btn"
-              disabled={!configured || !id}
-              onClick={connect}
-            >
-              Sign in &amp; import playlist
-            </button>
-            <p>For playlists you own. After sign-in, return to lo.LT to review matches.</p>
-            <label>
-              Spotify account export · playlist JSON{" "}
-              <input
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file)
-                    void run("Reading file…", async () => {
-                      if (file.size > 50000000) throw Error("Select a playlist file under 50 MB.");
-                      const all = parseExport(JSON.parse(await file.text()));
-                      setLists(all);
-                      if (all[0]) prepare(all[0]);
-                    });
-                }}
-              />
-            </label>
           </>
         )}
         {list && (
@@ -264,11 +349,12 @@ export function SpotifyImport({ url }: { url: string }) {
                 onClick={() => {
                   setList(undefined);
                   setRows([]);
-                  setLists([]);
+                  setLists(session);
+                  setMessage("");
                   setError("");
                 }}
               >
-                Start over
+                Back to imports
               </button>
             )}
           </>
@@ -287,8 +373,35 @@ export function SpotifyImport({ url }: { url: string }) {
             Cancel
           </button>
         )}
+        {message && <p role="status">{message}</p>}
         {error && <p role="alert">{error}</p>}
       </div>
     </section>
+  );
+}
+
+export function PlaylistImport({ inside = false }: { inside?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ margin: "12px 0", minWidth: 0 }}>
+      <button
+        type="button"
+        className="white-pill"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Close importer" : "Import Spotify playlist"}
+      </button>
+      {open && (
+        <>
+          {inside && (
+            <p className="muted">
+              This creates a separate playlist. Your current list stays unchanged.
+            </p>
+          )}
+          <SpotifyImport url="" />
+        </>
+      )}
+    </div>
   );
 }

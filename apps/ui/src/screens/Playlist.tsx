@@ -16,6 +16,7 @@ import type { CurrentSong } from "../player/nowPlaying";
 import { RadioItem } from "../player/radio";
 import type { Player } from "../player/usePlayer";
 import { useNavigation } from "../route";
+import { PlaylistImport } from "./SpotifyImport";
 
 const MAX_NAME = 200;
 /** How long the new-playlist name waits after the last key before it is saved. */
@@ -128,6 +129,7 @@ function PlaylistView({ playlist, fresh, player, nowPlaying }: ViewProps) {
             </button>
           )}
         </div>
+        <PlaylistImport inside />
         {count > 0 && table}
         <AddSongs playlist={playlist} />
       </>
@@ -135,6 +137,7 @@ function PlaylistView({ playlist, fresh, player, nowPlaying }: ViewProps) {
 
   return (
     <>
+      <PlaylistImport inside />
       <header className="detail-head">
         <PlaylistCover covers={playlist.covers} songs={count} seed={id} size={208} radius={10} />
         <div className="detail-text">

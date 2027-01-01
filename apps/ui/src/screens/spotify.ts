@@ -6,7 +6,7 @@ export function playlistId(text: string) {
   )?.[1];
 }
 export type Entry = { title: string; artist: string; ms?: number };
-export type List = { name: string; rows: (Entry | null)[] };
+export type List = { sourceId?: string; name: string; rows: (Entry | null)[] };
 export type Match = {
   entry: Entry | null;
   options: Track[];
@@ -22,11 +22,13 @@ export function parseExport(data: unknown): List[] {
   if (!Array.isArray(lists))
     throw Error("Choose a Spotify playlist JSON file from your account export.");
   const result = lists.flatMap((item) => {
-    const { name, items } = record(item);
+    const { name, items, uri, playlistUri, playlistURI } = record(item);
+    const sourceId = playlistId(String(uri ?? playlistUri ?? playlistURI ?? ""));
     if (typeof name !== "string" || !Array.isArray(items)) return [];
     return [
       {
         name,
+        ...(sourceId ? { sourceId } : {}),
         rows: items.map((row) => {
           const { trackName, artistName } = record(record(row).track);
           return typeof trackName === "string" && typeof artistName === "string"

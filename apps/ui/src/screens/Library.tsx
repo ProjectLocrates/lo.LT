@@ -29,6 +29,7 @@ import { usePaused } from "../player/nowPlaying";
 import type { Notify, Player } from "../player/usePlayer";
 import { useNavigation } from "../route";
 import { type LibraryView, loadLibraryView, saveLibraryView } from "../storage";
+import { PlaylistImport } from "./SpotifyImport";
 
 type Props = { player: Player; notify: Notify };
 
@@ -115,6 +116,7 @@ export function LibraryScreen({ player, notify }: Props) {
         </button>
       </div>
 
+      <PlaylistImport />
       {/* At phone width the sidebar is hidden: what only it led to is here. */}
       <nav className="library-more" aria-label="More in your library">
         <button
