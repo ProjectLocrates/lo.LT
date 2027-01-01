@@ -1,3 +1,4 @@
+import { useArt } from "../screens/art";
 import { Cover } from "./Cover";
 import { DownloadIcon, FolderIcon, HeartIcon, NoteIcon } from "./Icons";
 
@@ -18,6 +19,8 @@ const fill = (size: number | undefined) => (size ? "" : " pl-cover-fill");
 
 /** A playlist's cover: four artworks once it has four different ones, else the first. */
 export function PlaylistCover({ covers, songs, seed, size, radius = 6 }: Props) {
+  const src = useArt(seed);
+  if (src) return <Cover src={src} seed={seed} radius={radius} {...(size ? { size } : {})} />;
   const style = box(size, radius);
   if (covers.length >= 4)
     return (

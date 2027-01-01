@@ -35,6 +35,7 @@ import {
   putLike,
 } from "../api";
 import type { Notify } from "../player/usePlayer";
+import { art, linkKey } from "../screens/art";
 import { createLikes } from "./likes";
 import { createMoves } from "./moves";
 import {
@@ -74,6 +75,7 @@ export type Library = {
   importPlaylist: (request: ImportRequest) => Promise<Playlist | null>;
   renamePlaylist: (id: PlaylistId, name: string) => void;
   deletePlaylist: (id: PlaylistId) => void;
+  appendSpotify: (id: PlaylistId, tracks: Track[]) => Promise<boolean>;
   addToPlaylist: (id: PlaylistId, tracks: readonly Track[], options?: AddOptions) => void;
   removeFromPlaylist: (id: PlaylistId, track: Track) => void;
   moveInPlaylist: (id: PlaylistId, from: number, to: number) => void;
@@ -302,6 +304,14 @@ function useLibraryStore(notify: Notify): Library {
     [writes, notify],
   );
 
+  const appendSpotify = useCallback(
+    async (id: PlaylistId, tracks: Track[]) => {
+      const r = await writes.run("playlist:" + id, () => postTracks(id, { tracks }));
+      if (r.ok && r.last) dispatch({ type: "playlist", playlist: r.value });
+      return r.ok;
+    },
+    [writes],
+  );
   const addToPlaylist = useCallback(
     (id: PlaylistId, tracks: readonly Track[], options: AddOptions = {}) => {
       const p = findPlaylist(latest.current, id);
@@ -391,6 +401,7 @@ function useLibraryStore(notify: Notify): Library {
       importPlaylist,
       renamePlaylist,
       deletePlaylist,
+      appendSpotify,
       addToPlaylist,
       removeFromPlaylist,
       moveInPlaylist,
@@ -407,6 +418,7 @@ function useLibraryStore(notify: Notify): Library {
       importPlaylist,
       renamePlaylist,
       deletePlaylist,
+      appendSpotify,
       addToPlaylist,
       removeFromPlaylist,
       moveInPlaylist,

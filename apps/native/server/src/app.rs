@@ -184,7 +184,8 @@ pub fn router(app: Shared, ui: PathBuf, token: Option<String>) -> Router {
         .route("/about", get(about));
     #[cfg(any(windows, target_os = "android"))]
     let api = api.route("/spotify/transfer", post(crate::spotify::transfer))
-        .route("/spotify/public", post(crate::spotify::public_list));
+        .route("/spotify/public", post(crate::spotify::public_list))
+        .route("/spotify/artwork", post(crate::spotify::artwork));
     let router = Router::new()
         .nest("/api", api)
         .route("/stream/{id}", get(stream))

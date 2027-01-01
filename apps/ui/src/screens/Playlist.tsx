@@ -16,6 +16,7 @@ import type { CurrentSong } from "../player/nowPlaying";
 import { RadioItem } from "../player/radio";
 import type { Player } from "../player/usePlayer";
 import { useNavigation } from "../route";
+import { PlaylistTools } from "./PlaylistTools";
 import { PlaylistImport } from "./SpotifyImport";
 
 const MAX_NAME = 200;
@@ -117,6 +118,7 @@ function PlaylistView({ playlist, fresh, player, nowPlaying }: ViewProps) {
             <FreshName playlist={playlist} meta={count === 0 ? "No songs yet" : meta} />
           </div>
         </header>
+        <PlaylistTools key={id} playlist={playlist} />
         <div className="list-actions">
           <ListPlayButton player={player} tracks={tracks} name={name} loop />
           {count > 0 && (
@@ -164,6 +166,7 @@ function PlaylistView({ playlist, fresh, player, nowPlaying }: ViewProps) {
           <span className="muted">{meta}</span>
         </div>
       </header>
+      <PlaylistTools key={id} playlist={playlist} />
 
       <div className="list-actions">
         <ListPlayButton player={player} tracks={tracks} name={name} loop />

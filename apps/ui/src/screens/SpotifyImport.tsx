@@ -1,14 +1,16 @@
+import type { Playlist } from "@looptone/core";
 import { useEffect, useRef, useState } from "react";
 import { search } from "../api";
 import { useLibrary } from "../library/useLibrary";
 import { useNavigation } from "../route";
+import { art, fetchArt, linkKey } from "./art";
 import { chosen, type List, type Match, playlistId, resolve } from "./spotify";
 import { readPlaylists, selectList } from "./spotifyFiles";
 
 // Retain only playlist metadata while this app session is open.
 let session: List[] = [];
 const completed = new Set<List>();
-export function SpotifyImport({ url }: { url: string }) {
+export function SpotifyImport({ url, target }: { url: string; target?: Playlist }) {
   const [link, setLink] = useState(url);
   const [client, setClient] = useState(() => localStorage.getItem("lt.spotify.client") ?? "");
   const [lists, setLists] = useState<List[]>(session);
@@ -23,7 +25,29 @@ export function SpotifyImport({ url }: { url: string }) {
   const library = useLibrary(),
     nav = useNavigation();
   const id = playlistId(link);
-  const tracks = chosen(rows);
+  const picked = chosen(rows);
+  const tracks = target ? picked.filter((t) => !target.trackIds.includes(t.id)) : picked;
+  const [cover, setCover] = useState("");
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setCover("");
+    setLoading(false);
+    if (!target && list?.sourceId && list.image) {
+      setLoading(true);
+      void fetchArt(list.sourceId, list.image)
+        .then((src) => {
+          if (live) setCover(src);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (live) setLoading(false);
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [list, target]);
   const selected = rows.filter((r) => r.selected).length;
   const failed = rows.filter((r) => r.failed).length;
   async function run(label: string, fn: (signal: AbortSignal) => Promise<void>) {
@@ -97,9 +121,10 @@ export function SpotifyImport({ url }: { url: string }) {
         const picked = chosen(result);
         if (picked.length === l.rows.length && l.name.trim()) {
           setBusy("Saving\u2026");
-          if (!(await library.createPlaylist(picked, l.name.trim())))
-            throw Error("Save failed. Already saved lists remain marked.");
+          const created = await library.createPlaylist(picked, l.name.trim());
+          if (!created) throw Error("Save failed. Already saved lists remain marked.");
           completed.add(l);
+          if (l.sourceId) localStorage.setItem(linkKey(created.id), l.sourceId);
           saved++;
         }
         setMessage(
@@ -141,8 +166,23 @@ export function SpotifyImport({ url }: { url: string }) {
   }
   function save() {
     void run("Saving…", async () => {
+      if (target && list?.sourceId) {
+        if (tracks.length && !(await library.appendSpotify(target.id, tracks)))
+          throw Error("Update failed. Try again.");
+        setList(undefined);
+        setRows([]);
+        setMessage("Added " + tracks.length + " tracks. Existing songs and artwork kept.");
+        localStorage.setItem(linkKey(target.id), list.sourceId);
+        return;
+      }
       const saved = await library.createPlaylist(tracks, name.trim());
       if (!saved) throw Error("Could not save. Your preview is still available.");
+      try {
+        if (list?.sourceId) localStorage.setItem(linkKey(saved.id), list.sourceId);
+        if (cover) await art(saved.id, cover);
+      } catch {
+        window.alert("Playlist saved. Could not store the link or artwork on this device.");
+      }
       if (list && lists.length > 1) {
         completed.add(list);
         setMessage(`Saved ${saved.name} (${tracks.length} tracks). Choose the next list.`);
@@ -155,7 +195,9 @@ export function SpotifyImport({ url }: { url: string }) {
   const configured = /^[a-f0-9]{32}$/i.test(client);
   return (
     <section className="import" aria-label="Spotify import">
-      <h2 className="section-title">Import Spotify playlist</h2>
+      <h2 className="section-title">
+        {target ? "Update " + target.name : "Import Spotify playlist"}
+      </h2>
       <div className="import-card spotify-card">
         {!list && !busy && (
           <>
@@ -184,142 +226,149 @@ export function SpotifyImport({ url }: { url: string }) {
               No login needed. Only the public playlist ID goes to Exportify by Ruuen. Use playlists
               you own. Private lists need a file or sign-in.
             </p>
-            <details>
-              <summary>Import files or transfer multiple playlists</summary>
-              <p>
-                Choose an Exportify ZIP, Spotify Account data ZIP, CSV or playlist JSON. Only
-                playlist data is loaded on this device.
-              </p>
-              <label>
-                Choose export files
-                <input
-                  type="file"
-                  multiple
-                  accept=".zip,.json,.csv,application/zip,application/json,text/csv"
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    if (files.length)
-                      void run("Opening playlists...", async (signal) => {
-                        const all: List[] = [];
-                        for (const file of files) {
-                          if (file.size > 250000000)
-                            throw Error(
-                              "Extract the ZIP first and select the playlist JSON files.",
-                            );
-                          const buf = await file.arrayBuffer();
-                          if (signal.aborted) return;
-                          all.push(...readPlaylists(file.name, new Uint8Array(buf)));
-                        }
-                        session = all;
-                        completed.clear();
-                        setLists(all);
-                        setMessage("");
-                        if (all.length === 1) choose(all);
-                        else if (id) choose(all, id);
-                      });
-                  }}
-                />
-              </label>
-            </details>
-            {lists.length > 0 && (
+            {!target && (
               <>
-                {id && (
-                  <button type="button" className="pink-btn" onClick={() => choose(lists, id)}>
-                    Find in export
-                  </button>
-                )}
-                <label>
-                  Playlists ({lists.filter((x) => completed.has(x)).length} of {lists.length} saved)
-                  <select
-                    style={{ width: "100%", padding: 12 }}
-                    value=""
-                    onChange={(e) => {
-                      const next = lists[Number(e.target.value)];
-                      if (next) {
-                        prepare(next);
-                        setMessage("");
-                      }
-                    }}
-                  >
-                    <option value="" disabled>
-                      Choose by name
-                    </option>
-                    {lists.map((x, i) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: export order is fixed
-                      <option key={i} value={i}>
-                        {completed.has(x) ? "Saved - " : ""}
-                        {x.name} ({x.rows.length})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {lists.length > 1 && (
+                <details>
+                  <summary>Import files or transfer multiple playlists</summary>
                   <p>
-                    Bulk import searches YouTube Music for every unsaved list. Only fully matched
-                    lists are saved. Review the rest individually.
+                    Choose an Exportify ZIP, Spotify Account data ZIP, CSV or playlist JSON. Only
+                    playlist data is loaded on this device.
                   </p>
+                  <label>
+                    Choose export files
+                    <input
+                      type="file"
+                      multiple
+                      accept=".zip,.json,.csv,application/zip,application/json,text/csv"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files ?? []);
+                        e.target.value = "";
+                        if (files.length)
+                          void run("Opening playlists...", async (signal) => {
+                            const all: List[] = [];
+                            for (const file of files) {
+                              if (file.size > 250000000)
+                                throw Error(
+                                  "Extract the ZIP first and select the playlist JSON files.",
+                                );
+                              const buf = await file.arrayBuffer();
+                              if (signal.aborted) return;
+                              all.push(...readPlaylists(file.name, new Uint8Array(buf)));
+                            }
+                            session = all;
+                            completed.clear();
+                            setLists(all);
+                            setMessage("");
+                            if (all.length === 1) choose(all);
+                            else if (id) choose(all, id);
+                          });
+                      }}
+                    />
+                  </label>
+                </details>
+                {lists.length > 0 && (
+                  <>
+                    {id && (
+                      <button type="button" className="pink-btn" onClick={() => choose(lists, id)}>
+                        Find in export
+                      </button>
+                    )}
+                    <label>
+                      Playlists ({lists.filter((x) => completed.has(x)).length} of {lists.length}{" "}
+                      saved)
+                      <select
+                        style={{ width: "100%", padding: 12 }}
+                        value=""
+                        onChange={(e) => {
+                          const next = lists[Number(e.target.value)];
+                          if (next) {
+                            prepare(next);
+                            setMessage("");
+                          }
+                        }}
+                      >
+                        <option value="" disabled>
+                          Choose by name
+                        </option>
+                        {lists.map((x, i) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: export order is fixed
+                          <option key={i} value={i}>
+                            {completed.has(x) ? "Saved - " : ""}
+                            {x.name} ({x.rows.length})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {lists.length > 1 && (
+                      <p>
+                        Bulk import searches YouTube Music for every unsaved list. Only fully
+                        matched lists are saved. Review the rest individually.
+                      </p>
+                    )}
+                    {lists.length > 1 && (
+                      <button
+                        type="button"
+                        className="white-btn"
+                        onClick={bulk}
+                        disabled={!lists.some((l) => !completed.has(l) && l.rows.length > 0)}
+                      >
+                        Import fully matched lists
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ghost-btn"
+                      onClick={() => {
+                        session = [];
+                        completed.clear();
+                        setLists([]);
+                        setError("");
+                        setMessage("");
+                      }}
+                    >
+                      Clear loaded export
+                    </button>
+                  </>
                 )}
-                {lists.length > 1 && (
+                <details>
+                  <summary>
+                    {configured ? "Spotify settings" : "Advanced: developer sign-in"}
+                  </summary>
+                  <p>
+                    In your Spotify developer dashboard, register this redirect URI for your Web API
+                    app.
+                  </p>
+                  <input
+                    aria-label="Redirect URI"
+                    readOnly
+                    value="http://127.0.0.1:4518/callback"
+                    onFocus={(e) => e.target.select()}
+                  />
+                  <label>
+                    Spotify client ID
+                    <input
+                      value={client}
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="32 characters"
+                      onChange={(e) => setClient(e.target.value.trim())}
+                    />
+                  </label>
+                  <p>Use the public client ID only. Never enter your client secret.</p>
+
                   <button
                     type="button"
-                    className="white-btn"
-                    onClick={bulk}
-                    disabled={!lists.some((l) => !completed.has(l) && l.rows.length > 0)}
+                    className="pink-btn"
+                    disabled={!configured || !id}
+                    onClick={connect}
                   >
-                    Import fully matched lists
+                    Sign in &amp; import playlist
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={() => {
-                    session = [];
-                    completed.clear();
-                    setLists([]);
-                    setError("");
-                    setMessage("");
-                  }}
-                >
-                  Clear loaded export
-                </button>
+                  <p>For playlists you own. After sign-in, return to lo.LT to review matches.</p>
+                </details>
               </>
             )}
-            <details>
-              <summary>{configured ? "Spotify settings" : "Advanced: developer sign-in"}</summary>
-              <p>
-                In your Spotify developer dashboard, register this redirect URI for your Web API
-                app.
-              </p>
-              <input
-                aria-label="Redirect URI"
-                readOnly
-                value="http://127.0.0.1:4518/callback"
-                onFocus={(e) => e.target.select()}
-              />
-              <label>
-                Spotify client ID
-                <input
-                  value={client}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  placeholder="32 characters"
-                  onChange={(e) => setClient(e.target.value.trim())}
-                />
-              </label>
-              <p>Use the public client ID only. Never enter your client secret.</p>
-
-              <button
-                type="button"
-                className="pink-btn"
-                disabled={!configured || !id}
-                onClick={connect}
-              >
-                Sign in &amp; import playlist
-              </button>
-              <p>For playlists you own. After sign-in, return to lo.LT to review matches.</p>
-            </details>
           </>
         )}
         {list && (
@@ -343,15 +392,36 @@ export function SpotifyImport({ url }: { url: string }) {
                 </select>
               </label>
             )}
-            <label>
-              New playlist name{" "}
-              <input
-                className="import-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={!!busy}
-              />
-            </label>
+            {target ? (
+              <p>
+                From {list.name}. Only new matches will be appended. Your order, cover and existing
+                tracks stay unchanged.
+              </p>
+            ) : (
+              <>
+                {loading ? (
+                  <p>Loading artwork...</p>
+                ) : cover ? (
+                  <>
+                    <img width={108} height={108} src={cover} alt="Spotify cover" />
+                    <button type="button" className="ghost-btn" onClick={() => setCover("")}>
+                      Use song artwork
+                    </button>
+                  </>
+                ) : (
+                  <p>Using song artwork. Change cover after saving.</p>
+                )}
+                <label>
+                  New playlist name{" "}
+                  <input
+                    className="import-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={!!busy}
+                  />
+                </label>
+              </>
+            )}
             {!rows.length && !busy && (
               <>
                 <p>
@@ -371,8 +441,9 @@ export function SpotifyImport({ url }: { url: string }) {
             {!!rows.length && (
               <>
                 <p role="status">
+                  {target && <>{picked.length - tracks.length} already here. </>}
                   {tracks.length} to save · {rows.length - selected} skipped ·{" "}
-                  {selected - tracks.length} duplicates · {failed} search errors
+                  {selected - picked.length} duplicates · {failed} search errors
                 </p>
                 <div style={{ maxHeight: "43vh", overflow: "auto" }}>
                   {rows.map((r, i) => (
@@ -412,10 +483,14 @@ export function SpotifyImport({ url }: { url: string }) {
                 <button
                   type="button"
                   className="pink-btn"
-                  disabled={!!busy || !tracks.length || !name.trim()}
+                  disabled={!!busy || loading || (!target && (!tracks.length || !name.trim()))}
                   onClick={save}
                 >
-                  Create playlist ({tracks.length})
+                  {target
+                    ? tracks.length
+                      ? "Add new tracks (" + tracks.length + ")"
+                      : "Keep tracks and save link"
+                    : "Create playlist (" + tracks.length + ")"}
                 </button>
               </>
             )}
@@ -431,7 +506,7 @@ export function SpotifyImport({ url }: { url: string }) {
                   setError("");
                 }}
               >
-                Back to imports
+                Back to playlist link
               </button>
             )}
           </>

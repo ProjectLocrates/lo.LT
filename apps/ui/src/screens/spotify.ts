@@ -6,7 +6,12 @@ export function playlistId(text: string) {
   )?.[1];
 }
 export type Entry = { title: string; artist: string; ms?: number };
-export type List = { sourceId?: string; name: string; rows: (Entry | null)[] };
+export type List = {
+  sourceId?: string;
+  image?: string | null;
+  name: string;
+  rows: (Entry | null)[];
+};
 export type Match = {
   entry: Entry | null;
   options: Track[];

@@ -137,7 +137,8 @@ pub(crate) async fn transfer(Json(input): Json<Transfer>) -> Result<Json<Value>,
     let api = http()?;
     let user = read(&api, &token, "me").await?;
     let list =
-        read(&api, &token, &format!("playlists/{id}?fields=name,owner(id),snapshot_id")).await?;
+        read(&api, &token, &format!("playlists/{id}?fields=name,owner(id),snapshot_id,images"))
+            .await?;
     if user["id"].as_str().is_none() || user["id"] != list["owner"]["id"] {
         return Err((StatusCode::FORBIDDEN, "Only your own playlists can be transferred."));
     }
@@ -162,7 +163,9 @@ pub(crate) async fn transfer(Json(input): Json<Transfer>) -> Result<Json<Value>,
             return Err(NETWORK);
         }
     }
-    Ok(Json(json!({"name":list["name"],"rows":rows})))
+    Ok(Json(
+        json!({"name":list["name"],"rows":rows,"sourceId":id,"image":list["images"][0]["url"]}),
+    ))
 }
 
 // Exportify by Ruuen. Only the validated public ID is forwarded, never the pasted URL or a token.
@@ -252,7 +255,7 @@ pub(crate) async fn public_list(Json(input): Json<PublicList>) -> Result<Json<Va
                 return Err(UNAVAILABLE);
             }
             return Ok(Json(
-                json!({"sourceId":id,"name":info["name"].as_str().unwrap_or("Imported playlist"),"rows":rows}),
+                json!({"sourceId":id,"image":info["images"][0]["url"],"name":info["name"].as_str().unwrap_or("Imported playlist"),"rows":rows}),
             ));
         }
     }
@@ -280,5 +283,101 @@ mod public_tests {
                 .await
                 .unwrap();
         assert!(!result["rows"].as_array().unwrap().is_empty());
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Art {
+    playlist: String,
+    image: Option<String>,
+}
+
+fn trusted_image(raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else { return false };
+    let host = url.host_str().unwrap_or_default();
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && (host == "i.scdn.co"
+            || host == "mosaic.scdn.co"
+            || host == "image-cdn.spotifycdn.com"
+            || (host.starts_with("image-cdn-") && host.ends_with(".spotifycdn.com")))
+}
+pub(crate) async fn artwork(
+    Json(input): Json<Art>,
+) -> Result<([(&'static str, &'static str); 2], Vec<u8>), Failure> {
+    let id = input.playlist;
+    if id.len() != 22 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid playlist link."));
+    }
+    let api = http()?;
+    let missing = (
+        StatusCode::NOT_FOUND,
+        "No cover available. Choose a photo or use a public playlist link.",
+    );
+    let src = if let Some(image) = input.image {
+        image
+    } else {
+        let info = public_json(
+            api.get(format!("{PROVIDER}/getPlaylist"))
+                .query(&[("playlistUrl", format!("https://open.spotify.com/playlist/{id}"))]),
+        )
+        .await?;
+        if info["id"].as_str() != Some(id.as_str()) {
+            return Err(missing);
+        }
+        info["images"][0]["url"].as_str().ok_or(missing)?.to_owned()
+    };
+    if !trusted_image(&src) {
+        return Err(missing);
+    }
+    let mut response = api.get(src).send().await.map_err(|_| missing)?;
+    if !response.status().is_success() {
+        return Err(missing);
+    }
+    let mut bytes = vec![];
+    while let Some(chunk) = response.chunk().await.map_err(|_| missing)? {
+        if bytes.len() + chunk.len() > 8_000_000 {
+            return Err(missing);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let mime = if bytes.starts_with(&[255, 216, 255]) {
+        "image/jpeg"
+    } else if bytes.starts_with(&[137, 80, 78, 71]) {
+        "image/png"
+    } else if bytes.get(8..12) == Some(b"WEBP") {
+        "image/webp"
+    } else {
+        return Err(missing);
+    };
+    Ok(([("content-type", mime), ("cache-control", "private, no-store")], bytes))
+}
+#[cfg(test)]
+mod artwork_tests {
+    use super::*;
+    #[test]
+    fn restrict_origins() {
+        assert!(trusted_image("https://image-cdn-fa.spotifycdn.com/image/x"));
+        for bad in [
+            "http://i.scdn.co/image/x",
+            "https://i.scdn.co.evil.com/x",
+            "https://localhost/x",
+            "https://i.scdn.co:9999/image",
+        ] {
+            assert!(!trusted_image(bad));
+        }
+    }
+    #[tokio::test]
+    #[ignore = "external image check"]
+    async fn sample() {
+        let id = "3cEYpjA9oz9GiPac4AsH4n".to_owned();
+        let Json(result) = public_list(Json(PublicList { playlist: id.clone() })).await.unwrap();
+        let image = result["image"].as_str().unwrap().to_owned();
+        for url in [Some(image), None] {
+            let (_, data) = artwork(Json(Art { playlist: id.clone(), image: url })).await.unwrap();
+            assert!(data.len() > 1000);
+        }
     }
 }
