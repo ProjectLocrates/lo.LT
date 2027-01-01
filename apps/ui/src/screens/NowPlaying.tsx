@@ -10,6 +10,7 @@ import {
 } from "@looptone/core";
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { AddToPlaylist } from "../components/AddToPlaylist";
 import { Cover } from "../components/Cover";
 import { DownloadButton } from "../components/DownloadButton";
 import { CheckIcon, ChevronDownIcon } from "../components/Icons";
@@ -66,6 +67,7 @@ export function NowPlaying({ player, onClose }: Props) {
       <button type="button" className="icon-btn np-close" aria-label="Close" onClick={onClose}>
         <ChevronDownIcon size={24} />
       </button>
+      {!lyricsFull && <AddToPlaylist key={track.id} track={track} labeled />}
       {lyricsFull && (
         <button type="button" className="np-back" onClick={() => setLyricsFull(false)}>
           <ChevronDownIcon size={24} />

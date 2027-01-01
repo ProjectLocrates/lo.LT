@@ -1,5 +1,5 @@
 import { type Track, videoIdOf } from "@looptone/core";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useLibrary } from "../library/useLibrary";
 import { RadioItem } from "../player/radio";
 import { useNavigation } from "../route";
@@ -22,8 +22,12 @@ export const Check = ({ on }: { on: boolean }) =>
 export function AddToPlaylist({
   track,
   more,
+  trigger,
+  labeled,
 }: {
   track: Track;
+  trigger?: RefObject<HTMLButtonElement | null>;
+  labeled?: boolean;
   more?: (close: (refocus?: boolean) => void) => ReactNode;
 }) {
   const library = useLibrary();
@@ -34,19 +38,41 @@ export function AddToPlaylist({
 
   return (
     <Menu
+      {...(trigger ? { buttonRef: trigger } : {})}
       label={
-        more
-          ? `More for ${track.title}`
-          : inside.length > 0
-            ? `${track.title} is in ${inside.map((p) => p.name).join(", ")}. Change playlists`
-            : `Add ${track.title} to a playlist`
+        labeled
+          ? "Add to playlist"
+          : more
+            ? `More for ${track.title}`
+            : inside.length > 0
+              ? `${track.title} is in ${inside.map((p) => p.name).join(", ")}. Change playlists`
+              : `Add ${track.title} to a playlist`
       }
       className={
-        more ? "icon-btn row-more" : `icon-btn add-btn${inside.length > 0 ? " in-playlist" : ""}`
+        labeled
+          ? "np-chip np-add"
+          : trigger
+            ? "icon-btn tile-add"
+            : more
+              ? "icon-btn row-more"
+              : `icon-btn add-btn${inside.length > 0 ? " in-playlist" : ""}`
       }
-      icon={more ? <MoreIcon /> : inside.length > 0 ? <CheckedIcon /> : <AddCircleIcon />}
+      icon={
+        labeled ? (
+          <>
+            <PlusIcon size={17} />
+            Add to playlist
+          </>
+        ) : more ? (
+          <MoreIcon />
+        ) : inside.length > 0 ? (
+          <CheckedIcon />
+        ) : (
+          <AddCircleIcon />
+        )
+      }
       menuLabel={more ? track.title : `Add ${track.title} to a playlist`}
-      width={280}
+      width={labeled || trigger ? Math.min(360, window.innerWidth - 24) : 280}
       align="end"
     >
       {(close) => (
