@@ -164,3 +164,121 @@ pub(crate) async fn transfer(Json(input): Json<Transfer>) -> Result<Json<Value>,
     }
     Ok(Json(json!({"name":list["name"],"rows":rows})))
 }
+
+// Exportify by Ruuen. Only the validated public ID is forwarded, never the pasted URL or a token.
+#[derive(Deserialize)]
+pub(crate) struct PublicList {
+    playlist: String,
+}
+const PROVIDER: &str = "https://exportify.madebyruuen.com/api";
+const UNAVAILABLE: Failure = (
+    StatusCode::BAD_GATEWAY,
+    "Could not read the public playlist. Check that it is public, retry later or use a CSV.",
+);
+const PARTIAL: Failure =
+    (StatusCode::BAD_GATEWAY, "Incomplete playlist returned. Nothing saved. Retry or use a CSV.");
+async fn public_json(req: reqwest::RequestBuilder) -> Result<Value, Failure> {
+    let mut res = req.send().await.map_err(|_| UNAVAILABLE)?;
+    match res.status().as_u16() {
+        200 => {}
+        429 => return Err((StatusCode::TOO_MANY_REQUESTS, "Exportify is busy. Try again later.")),
+        400 | 403 | 404 => {
+            return Err((
+                StatusCode::NOT_FOUND,
+                "Playlist unavailable. Private lists require an export or Spotify sign-in.",
+            ))
+        }
+        _ => return Err(UNAVAILABLE),
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| UNAVAILABLE)? {
+        if data.len() + chunk.len() > 12_000_000 {
+            return Err(PARTIAL);
+        }
+        data.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)
+}
+fn page_rows(page: &Value, rows: &mut Vec<Value>, total: usize) -> Result<bool, Failure> {
+    let items = page["items"].as_array().ok_or(UNAVAILABLE)?;
+    if items.is_empty() || rows.len() + items.len() > total {
+        return Err(PARTIAL);
+    }
+    for item in items {
+        let t = &item["track"];
+        let title = t["name"].as_str().unwrap_or("").trim();
+        let artist = t["artists"][0]["name"].as_str().unwrap_or("").trim();
+        rows.push(if title.is_empty() || artist.is_empty() {
+            Value::Null
+        } else {
+            json!({"title":title,"artist":artist})
+        });
+    }
+    let more = page["next"].as_str().is_some_and(|s| !s.is_empty());
+    if more != (rows.len() < total) {
+        return Err(PARTIAL);
+    }
+    Ok(more)
+}
+pub(crate) async fn public_list(Json(input): Json<PublicList>) -> Result<Json<Value>, Failure> {
+    let id = input.playlist;
+    if id.len() != 22 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err((StatusCode::BAD_REQUEST, "Use a full Spotify playlist link."));
+    }
+    let api = http()?;
+    let info = public_json(
+        api.get(format!("{PROVIDER}/getPlaylist"))
+            .query(&[("playlistUrl", format!("https://open.spotify.com/playlist/{id}"))]),
+    )
+    .await?;
+    if info["id"].as_str() != Some(id.as_str()) {
+        return Err(UNAVAILABLE);
+    }
+    let total = info["tracks"]["total"].as_u64().ok_or(UNAVAILABLE)?;
+    if total == 0 || total > 10000 {
+        return Err((StatusCode::BAD_REQUEST, "Use a playlist with 1 to 10,000 entries."));
+    }
+    let mut rows = vec![];
+    for _ in 0..100 {
+        // Use only fixed provider endpoints. Never follow a URL returned by a provider.
+        let mut req =
+            api.get(format!("{PROVIDER}/getPlaylistTracks")).query(&[("playlistId", &id)]);
+        if !rows.is_empty() {
+            req = req.query(&[("offset", rows.len())]);
+        }
+        let page = public_json(req).await?;
+        if !page_rows(&page, &mut rows, total as usize)? {
+            if rows.iter().all(Value::is_null) {
+                return Err(UNAVAILABLE);
+            }
+            return Ok(Json(
+                json!({"sourceId":id,"name":info["name"].as_str().unwrap_or("Imported playlist"),"rows":rows}),
+            ));
+        }
+    }
+    Err(PARTIAL)
+}
+#[cfg(test)]
+mod public_tests {
+    use super::*;
+    #[test]
+    fn public_pages() {
+        let mut rows = vec![];
+        let page = json!({"items":[{"track":{"name":"Example","artists":[{"name":"Demo"}]}}],"next":"next"});
+        assert!(page_rows(&page, &mut rows, 2).unwrap());
+        assert!(!page_rows(&json!({"items":[{"track":null}]}), &mut rows, 2).unwrap());
+        assert_eq!(rows[0]["artist"], "Demo");
+        assert!(rows[1].is_null());
+        assert!(page_rows(&json!({"items":[{}]}), &mut vec![], 2).is_err());
+        assert!(page_rows(&page, &mut vec![], 1).is_err());
+    }
+    #[tokio::test]
+    #[ignore = "external metadata check"]
+    async fn live_public_sample() {
+        let Json(result) =
+            public_list(Json(PublicList { playlist: "3cEYpjA9oz9GiPac4AsH4n".into() }))
+                .await
+                .unwrap();
+        assert!(!result["rows"].as_array().unwrap().is_empty());
+    }
+}

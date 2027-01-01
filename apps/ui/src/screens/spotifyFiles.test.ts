@@ -36,3 +36,13 @@ test("handles exported CSV quoting and artist fields", () => {
 test("reject unrelated archives", () => {
   expect(() => readPlaylists("data.zip", zipSync({ "Other.json": data }))).toThrow();
 });
+
+test("Exportify bulk CSV archive skips saved albums", () => {
+  const data = strToU8("Track Name,Artist Name(s)\nSong,Artist");
+  expect(
+    readPlaylists(
+      "export.zip",
+      zipSync({ "First.csv": data, "Lists/Second.csv": data, "saved_albums.csv": data }),
+    ).map((x) => x.name),
+  ).toEqual(["First", "Second"]);
+});

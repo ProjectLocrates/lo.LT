@@ -56,6 +56,58 @@ export function SpotifyImport({ url }: { url: string }) {
       setMessage(target ? "Link matched in the loaded export." : "");
     } else setError("No unique ID match in this export. Select the playlist by name below.");
   }
+  function pull() {
+    if (!id) return;
+    setMessage("");
+    void run("Reading public playlist...", async (signal) => {
+      const response = await fetch("/api/spotify/public", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playlist: id }),
+        signal,
+      });
+      if (!response.ok)
+        throw Error((await response.text()).slice(0, 200) || "Public playlist unavailable.");
+      const result: List = await response.json();
+      if (signal.aborted) return;
+      if (result.sourceId !== id || !Array.isArray(result.rows) || !result.rows.length)
+        throw Error("Invalid playlist response.");
+      setLists([]);
+      prepare(result);
+      const missing = result.rows.filter((x) => !x).length;
+      setMessage(
+        `Received ${result.rows.length} entries from Spotify via Exportify. ${missing} unavailable.`,
+      );
+    });
+  }
+  function bulk() {
+    const pending = lists.filter((l) => !completed.has(l) && l.rows.length);
+    if (!pending.length) return;
+    void run("Matching lists...", async (signal) => {
+      let saved = 0;
+      for (const [index, l] of pending.entries()) {
+        if (signal.aborted) return;
+        const result = await resolve(
+          l.rows,
+          async (q) => (await search(q)).songs,
+          signal,
+          (n) => setBusy(`List ${index + 1}/${pending.length}: ${n}/${l.rows.length}`),
+        );
+        if (signal.aborted) return;
+        const picked = chosen(result);
+        if (picked.length === l.rows.length && l.name.trim()) {
+          setBusy("Saving\u2026");
+          if (!(await library.createPlaylist(picked, l.name.trim())))
+            throw Error("Save failed. Already saved lists remain marked.");
+          completed.add(l);
+          saved++;
+        }
+        setMessage(
+          `Saved ${saved} of ${pending.length} lists. Review unmarked lists individually.`,
+        );
+      }
+    });
+  }
   function connect() {
     void run("Complete sign-in in your browser…", async (signal) => {
       localStorage.setItem("lt.spotify.client", client);
@@ -107,38 +159,6 @@ export function SpotifyImport({ url }: { url: string }) {
       <div className="import-card spotify-card">
         {!list && !busy && (
           <>
-            <p>
-              Load your Spotify Account data ZIP once, or select playlist JSON or CSV files. No
-              developer account needed. Only playlist files are read from the ZIP.
-            </p>
-            <label>
-              Choose export files
-              <input
-                type="file"
-                multiple
-                accept=".zip,.json,.csv,application/zip,application/json,text/csv"
-                onChange={(e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  e.target.value = "";
-                  if (files.length)
-                    void run("Opening playlists...", async (signal) => {
-                      const all: List[] = [];
-                      for (const file of files) {
-                        if (file.size > 250000000)
-                          throw Error("Extract the ZIP first and select the playlist JSON files.");
-                        const buf = await file.arrayBuffer();
-                        if (signal.aborted) return;
-                        all.push(...readPlaylists(file.name, new Uint8Array(buf)));
-                      }
-                      session = all;
-                      completed.clear();
-                      setLists(all);
-                      setMessage("");
-                      if (id || all.length === 1) choose(all, id);
-                    });
-                }}
-              />
-            </label>
             <label>
               Spotify playlist URL
               <input
@@ -157,10 +177,51 @@ export function SpotifyImport({ url }: { url: string }) {
               </p>
             )}
 
+            <button type="button" className="pink-btn" disabled={!id} onClick={pull}>
+              Read public playlist
+            </button>
             <p>
-              A link selects a playlist from the loaded export when it contains playlist IDs. A link
-              alone cannot supply the track list.
+              No login needed. Only the public playlist ID goes to Exportify by Ruuen. Use playlists
+              you own. Private lists need a file or sign-in.
             </p>
+            <details>
+              <summary>Import files or transfer multiple playlists</summary>
+              <p>
+                Choose an Exportify ZIP, Spotify Account data ZIP, CSV or playlist JSON. Only
+                playlist data is loaded on this device.
+              </p>
+              <label>
+                Choose export files
+                <input
+                  type="file"
+                  multiple
+                  accept=".zip,.json,.csv,application/zip,application/json,text/csv"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    if (files.length)
+                      void run("Opening playlists...", async (signal) => {
+                        const all: List[] = [];
+                        for (const file of files) {
+                          if (file.size > 250000000)
+                            throw Error(
+                              "Extract the ZIP first and select the playlist JSON files.",
+                            );
+                          const buf = await file.arrayBuffer();
+                          if (signal.aborted) return;
+                          all.push(...readPlaylists(file.name, new Uint8Array(buf)));
+                        }
+                        session = all;
+                        completed.clear();
+                        setLists(all);
+                        setMessage("");
+                        if (all.length === 1) choose(all);
+                        else if (id) choose(all, id);
+                      });
+                  }}
+                />
+              </label>
+            </details>
             {lists.length > 0 && (
               <>
                 {id && (
@@ -193,6 +254,22 @@ export function SpotifyImport({ url }: { url: string }) {
                     ))}
                   </select>
                 </label>
+                {lists.length > 1 && (
+                  <p>
+                    Bulk import searches YouTube Music for every unsaved list. Only fully matched
+                    lists are saved. Review the rest individually.
+                  </p>
+                )}
+                {lists.length > 1 && (
+                  <button
+                    type="button"
+                    className="white-btn"
+                    onClick={bulk}
+                    disabled={!lists.some((l) => !completed.has(l) && l.rows.length > 0)}
+                  >
+                    Import fully matched lists
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ghost-btn"

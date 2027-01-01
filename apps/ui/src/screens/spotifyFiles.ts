@@ -49,7 +49,11 @@ export function readPlaylists(name: string, data: Uint8Array): List[] {
   let total = 0;
   const files = unzipSync(data, {
     filter: (file) => {
-      if (!/(^|\/)playlist(?:s)?(?:[_ -]?\d+)?\.json$/i.test(file.name)) return false;
+      if (
+        !/\.csv$/i.test(file.name) &&
+        !/(^|\/)playlist(?:s)?(?:[_ -]?\d+)?\.json$/i.test(file.name)
+      )
+        return false;
       total += file.originalSize;
       if (total > 50000000) throw Error("Extract the ZIP and load individual playlist JSON files.");
       return true;
@@ -60,10 +64,15 @@ export function readPlaylists(name: string, data: Uint8Array): List[] {
     .flatMap((key) => {
       const bytes = files[key];
       if (!bytes) return [];
+      if (/\.csv$/i.test(key)) {
+        const leaf = key.split("/").pop() ?? key;
+        if (leaf.startsWith(".") || /^saved_albums\.csv$/i.test(leaf)) return [];
+        return [csv(leaf, strFromU8(bytes).replace(/^\uFEFF/, ""))];
+      }
       const body = JSON.parse(strFromU8(bytes).replace(/^\uFEFF/, ""));
       return Array.isArray(body?.playlists) && body.playlists.length ? parseExport(body) : [];
     });
-  if (!result.length) throw Error("No playlist files found. Choose the Spotify Account data ZIP.");
+  if (!result.length) throw Error("No playlist files found. Choose a Spotify or Exportify ZIP.");
   return result;
 }
 export function selectList(all: List[], id: string | undefined) {
